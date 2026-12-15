@@ -1,0 +1,64 @@
+name: Mintara CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  android-and-shared:
+    name: Shared Unit Tests, Detekt & Android Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Detekt static analysis
+        run: ./gradlew detekt
+      - name: Run shared JVM unit tests
+        run: ./gradlew :shared:core:jvmTest
+      - name: Assemble Android Debug APK & Lint
+        run: ./gradlew :composeApp:assembleDebug :composeApp:lintDebug
+
+  ios-framework:
+    name: iOS Simulator Framework Build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build ComposeApp iOS Simulator Framework
+        run: ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64
+
+  dependency-scan:
+    name: Dependency & Config Vulnerability Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: 1

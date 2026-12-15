@@ -78,15 +78,17 @@ We avoid creating empty placeholder modules upfront; modules are introduced in t
 
 All dependency versions are centrally pinned in `gradle/libs.versions.toml` (Gradle Version Catalog). No dynamic (`+`, `latest.release`) or unverified experimental versions are permitted.
 
-### Verified Baseline Versions (checked 2026-12-15)
-- **Kotlin / KGP / Compose Compiler:** `2.4.21` (or verified `2.3.x`/`2.4.x` compatible with Compose Multiplatform and SQLDelight; exact build verification occurs in Stack 1)
-- **Compose Multiplatform:** `1.13.0` (compatible with Kotlin `2.4.x` and Xcode `26.x–27.x`)
-- **Android Gradle Plugin (AGP):** `8.13.0` or `9.0.x` (both support JDK 17 minimum; Stack 1 will verify exact resolution with Gradle Wrapper and SQLDelight)
-- **SQLDelight:** `2.4.1` (Android, Native/iOS, JVM SQLite drivers + Coroutines extensions)
-- **Ktor:** `3.6.2` (Client + Server)
-- **kotlinx-serialization:** `1.13.0`
-- **kotlinx-datetime:** `0.8.0`
-- **kotlinx-coroutines:** pinned stable release matching Kotlin version
+### Verified Pinned Versions (locked in `gradle/libs.versions.toml`)
+- **Gradle Wrapper:** `8.14.2`
+- **Kotlin / KGP / Compose Compiler:** `2.2.20`
+- **Compose Multiplatform:** `1.10.0` (explicit artifact coordinates)
+- **Android Gradle Plugin (AGP):** `8.11.1` (JDK 17 baseline)
+- **SQLDelight:** `2.1.0` (Android, Native/iOS, JVM SQLite drivers + Coroutines extensions)
+- **Ktor:** `3.2.3` (Client + Server)
+- **kotlinx-serialization:** `1.8.1`
+- **kotlinx-datetime:** `0.6.2`
+- **kotlinx-coroutines:** `1.10.2`
+- **Detekt:** `1.23.8`
 - **Android SDK targets:** `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26` (Android 8.0+ for reliable Keystore/TLS/java.time support)
 - **iOS deployment target:** `iOS 16.0+`
 
