@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
 import app.mintara.designsystem.components.MintaraCard
@@ -53,6 +54,11 @@ import app.mintara.domain.model.LedgerTransaction
 import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.repository.FinanceLedgerRepository
 import app.mintara.domain.repository.NewTransactionRequest
+import app.mintara.domain.repository.SubscriptionRepository
+import app.mintara.domain.subscriptions.BillingIntervalUnit
+import app.mintara.domain.subscriptions.RecurrenceEngine
+import app.mintara.domain.subscriptions.Subscription
+import app.mintara.domain.subscriptions.SubscriptionCandidate
 import kotlinx.coroutines.launch
 import app.mintara.core.time.MintaraClock
 
@@ -60,6 +66,14 @@ private enum class MoneyTab(val label: String) {
     ACCOUNTS("Accounts"),
     TRANSACTIONS("Transactions"),
     BUDGETS("Budgets"),
+    SUBSCRIPTIONS("Recurring"),
+}
+
+private enum class MoneyDialog {
+    ACCOUNT,
+    TRANSACTION,
+    BUDGET,
+    SUBSCRIPTION,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -67,11 +81,10 @@ private enum class MoneyTab(val label: String) {
 fun MoneyFeatureScreen(
     state: WorkspaceFinanceState,
     repository: FinanceLedgerRepository,
+    subscriptionRepository: SubscriptionRepository,
 ) {
     var selectedTab by remember { mutableStateOf(MoneyTab.ACCOUNTS) }
-    var showAddAccount by remember { mutableStateOf(false) }
-    var showAddTransaction by remember { mutableStateOf(false) }
-    var showAddBudget by remember { mutableStateOf(false) }
+    var activeDialog by remember { mutableStateOf<MoneyDialog?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -103,12 +116,12 @@ fun MoneyFeatureScreen(
             MoneyTab.ACCOUNTS -> accountsTabItems(
                 accounts = state.accounts,
                 transactions = state.transactions,
-                onAddAccount = { showAddAccount = true },
+                onAddAccount = { activeDialog = MoneyDialog.ACCOUNT },
             )
             MoneyTab.TRANSACTIONS -> transactionsTabItems(
                 accounts = state.accounts,
                 transactions = state.transactions,
-                onAddTransaction = { showAddTransaction = true },
+                onAddTransaction = { activeDialog = MoneyDialog.TRANSACTION },
                 onDeleteTransaction = { txId ->
                     scope.launch {
                         repository.deleteTransaction(
@@ -122,7 +135,23 @@ fun MoneyFeatureScreen(
             MoneyTab.BUDGETS -> budgetsTabItems(
                 budgets = state.budgets,
                 transactions = state.transactions,
-                onAddBudget = { showAddBudget = true },
+                onAddBudget = { activeDialog = MoneyDialog.BUDGET },
+            )
+            MoneyTab.SUBSCRIPTIONS -> subscriptionsTabItems(
+                subscriptions = state.subscriptions,
+                candidates = state.subscriptionCandidates,
+                onAddSubscription = { activeDialog = MoneyDialog.SUBSCRIPTION },
+                onScanLocalTransactions = {
+                    scope.launch { subscriptionRepository.runLocalFinderScan(state.workspace.id, MintaraClock.nowEpochMillis()) }
+                },
+                onConfirmCandidate = { candId ->
+                    scope.launch {
+                        subscriptionRepository.confirmCandidate(state.workspace.id, candId, "2027-01-15", MintaraClock.nowEpochMillis())
+                    }
+                },
+                onDismissCandidate = { candId ->
+                    scope.launch { subscriptionRepository.dismissCandidate(state.workspace.id, candId, MintaraClock.nowEpochMillis()) }
+                },
             )
         }
     }
@@ -130,12 +159,9 @@ fun MoneyFeatureScreen(
     MoneyDialogsHost(
         state = state,
         repository = repository,
-        showAddAccount = showAddAccount,
-        showAddTransaction = showAddTransaction,
-        showAddBudget = showAddBudget,
-        onDismissAccount = { showAddAccount = false },
-        onDismissTransaction = { showAddTransaction = false },
-        onDismissBudget = { showAddBudget = false },
+        subscriptionRepository = subscriptionRepository,
+        activeDialog = activeDialog,
+        onDismiss = { activeDialog = null },
     )
 }
 
@@ -295,17 +321,14 @@ private fun LazyListScope.budgetsTabItems(
 private fun MoneyDialogsHost(
     state: WorkspaceFinanceState,
     repository: FinanceLedgerRepository,
-    showAddAccount: Boolean,
-    showAddTransaction: Boolean,
-    showAddBudget: Boolean,
-    onDismissAccount: () -> Unit,
-    onDismissTransaction: () -> Unit,
-    onDismissBudget: () -> Unit,
+    subscriptionRepository: SubscriptionRepository,
+    activeDialog: MoneyDialog?,
+    onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    if (showAddAccount) {
-        AddAccountDialog(
-            onDismiss = onDismissAccount,
+    when (activeDialog) {
+        MoneyDialog.ACCOUNT -> AddAccountDialog(
+            onDismiss = onDismiss,
             onSave = { name, type, currency, opening ->
                 scope.launch {
                     repository.createAccount(
@@ -316,40 +339,38 @@ private fun MoneyDialogsHost(
                         openingBalance = opening,
                         nowUtc = MintaraClock.nowEpochMillis(),
                     )
-                    onDismissAccount()
+                    onDismiss()
                 }
             },
         )
-    }
-    if (showAddTransaction && state.accounts.isNotEmpty()) {
-        AddTransactionDialog(
-            accounts = state.accounts,
-            categories = state.categories,
-            onDismiss = onDismissTransaction,
-            onSave = { account, categoryId, kind, amount, payee ->
-                scope.launch {
-                    val now = MintaraClock.nowEpochMillis()
-                    repository.recordTransaction(
-                        NewTransactionRequest(
-                            workspaceId = state.workspace.id,
-                            accountId = account.id,
-                            categoryId = categoryId,
-                            kind = kind,
-                            amount = amount,
-                            occurredAtUtc = now,
-                            payee = payee,
-                            notes = null,
-                            nowUtc = now,
-                        ),
-                    )
-                    onDismissTransaction()
-                }
-            },
-        )
-    }
-    if (showAddBudget) {
-        AddBudgetDialog(
-            onDismiss = onDismissBudget,
+        MoneyDialog.TRANSACTION -> if (state.accounts.isNotEmpty()) {
+            AddTransactionDialog(
+                accounts = state.accounts,
+                categories = state.categories,
+                onDismiss = onDismiss,
+                onSave = { account, categoryId, kind, amount, payee ->
+                    scope.launch {
+                        val now = MintaraClock.nowEpochMillis()
+                        repository.recordTransaction(
+                            NewTransactionRequest(
+                                workspaceId = state.workspace.id,
+                                accountId = account.id,
+                                categoryId = categoryId,
+                                kind = kind,
+                                amount = amount,
+                                occurredAtUtc = now,
+                                payee = payee,
+                                notes = null,
+                                nowUtc = now,
+                            ),
+                        )
+                        onDismiss()
+                    }
+                },
+            )
+        }
+        MoneyDialog.BUDGET -> AddBudgetDialog(
+            onDismiss = onDismiss,
             onSave = { name, limit ->
                 scope.launch {
                     repository.createBudget(
@@ -363,10 +384,31 @@ private fun MoneyDialogsHost(
                         alertThresholdPct = 80,
                         nowUtc = MintaraClock.nowEpochMillis(),
                     )
-                    onDismissBudget()
+                    onDismiss()
                 }
             },
         )
+        MoneyDialog.SUBSCRIPTION -> AddSubscriptionDialog(
+            onDismiss = onDismiss,
+            onSave = { name, amount, unit ->
+                scope.launch {
+                    subscriptionRepository.createSubscription(
+                        subscription = Subscription(
+                            id = IdGenerator.newUuid(),
+                            workspaceId = state.workspace.id,
+                            name = name,
+                            providerName = name,
+                            amount = amount,
+                            intervalUnit = unit,
+                            nextBillingDateIso = "2027-01-15",
+                        ),
+                        nowUtc = MintaraClock.nowEpochMillis(),
+                    )
+                    onDismiss()
+                }
+            },
+        )
+        null -> Unit
     }
 }
 

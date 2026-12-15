@@ -63,6 +63,8 @@ import app.mintara.domain.model.Category
 import app.mintara.domain.model.FinancialAccount
 import app.mintara.domain.model.LedgerTransaction
 import app.mintara.domain.model.LocalWorkspace
+import app.mintara.domain.subscriptions.Subscription
+import app.mintara.domain.subscriptions.SubscriptionCandidate
 import kotlinx.coroutines.launch
 import app.mintara.core.time.MintaraClock
 
@@ -72,6 +74,8 @@ data class WorkspaceFinanceState(
     val categories: List<Category>,
     val transactions: List<LedgerTransaction>,
     val budgets: List<Budget>,
+    val subscriptions: List<Subscription> = emptyList(),
+    val subscriptionCandidates: List<SubscriptionCandidate> = emptyList(),
 )
 
 enum class MintaraDestination(
@@ -124,6 +128,10 @@ fun MintaraApp(deps: MintaraDependencies) {
         val categories by deps.financeRepository.observeCategories(activeWs.id).collectAsState(initial = emptyList())
         val transactions by deps.financeRepository.observeTransactions(activeWs.id).collectAsState(initial = emptyList())
         val budgets by deps.financeRepository.observeBudgets(activeWs.id).collectAsState(initial = emptyList())
+        val subscriptions by deps.subscriptionRepository.observeSubscriptions(activeWs.id)
+            .collectAsState(initial = emptyList())
+        val candidates by deps.subscriptionRepository.observePendingCandidates(activeWs.id)
+            .collectAsState(initial = emptyList())
 
         val onThemeChange: (MintaraThemeSettings) -> Unit = { updated ->
             scope.launch {
@@ -145,6 +153,8 @@ fun MintaraApp(deps: MintaraDependencies) {
             categories = categories,
             transactions = transactions,
             budgets = budgets,
+            subscriptions = subscriptions,
+            subscriptionCandidates = candidates,
         )
 
         AdaptiveAppScaffold(
@@ -238,6 +248,7 @@ private fun MintaraDestinationHost(
             MintaraDestination.MONEY -> MoneyFeatureScreen(
                 state = financeState,
                 repository = deps.financeRepository,
+                subscriptionRepository = deps.subscriptionRepository,
             )
             MintaraDestination.WORK -> SectionShellScreen(
                 title = "Work & Owed",

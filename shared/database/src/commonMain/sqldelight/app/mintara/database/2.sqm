@@ -1,0 +1,49 @@
+-- Schema Version 3: Subscriptions and Subscription Finder candidates.
+
+CREATE TABLE subscription (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    provider_name TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+    currency_code TEXT NOT NULL,
+    interval_unit TEXT NOT NULL CHECK (interval_unit IN ('WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL', 'CUSTOM_DAYS')),
+    interval_count INTEGER NOT NULL DEFAULT 1 CHECK (interval_count > 0),
+    next_billing_date_iso TEXT NOT NULL,
+    time_zone_id TEXT NOT NULL DEFAULT 'UTC',
+    account_id TEXT,
+    category_id TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PAUSED', 'CANCELLED', 'TRIAL', 'EXPIRED')),
+    cancellation_url TEXT,
+    cancellation_notes TEXT,
+    reminder_days_before INTEGER NOT NULL DEFAULT 3,
+    notes TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE INDEX idx_subscription_workspace ON subscription(workspace_id, is_deleted, status, next_billing_date_iso);
+
+CREATE TABLE subscription_candidate (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    normalized_merchant TEXT NOT NULL,
+    estimated_amount_minor INTEGER NOT NULL CHECK (estimated_amount_minor > 0),
+    currency_code TEXT NOT NULL,
+    detected_interval_days INTEGER NOT NULL CHECK (detected_interval_days > 0),
+    confidence_score_bps INTEGER NOT NULL CHECK (confidence_score_bps BETWEEN 0 AND 10000),
+    explanation TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('CSV_IMPORT', 'BANK_API', 'EMAIL_API')),
+    supporting_tx_ids_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'DISMISSED')),
+    confirmed_subscription_id TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE INDEX idx_sub_candidate_workspace ON subscription_candidate(workspace_id, status);
