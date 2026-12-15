@@ -149,7 +149,7 @@ private fun CommissionLinkCard(
     onCopyLink: (String) -> Unit,
     onRevokeLink: (String) -> Unit,
 ) {
-    val host = backendBaseUrl ?: "https://your-mintara-server.example"
+    val host = (backendBaseUrl ?: "https://your-mintara-server.example").removeSuffix("/api").trimEnd('/')
     val fullUrl = "$host/public/r/${link.token}"
     MintaraCard {
         Row(

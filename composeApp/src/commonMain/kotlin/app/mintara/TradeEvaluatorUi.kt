@@ -60,7 +60,7 @@ internal fun LazyListScope.tradeEvaluatorTabItems(
                 icon = if (aiEnabled) Icons.Outlined.AutoAwesome else Icons.Outlined.Lock,
                 title = if (aiEnabled) "AI Product Price Estimation (Active)" else "AI Product Price Estimation",
                 subtitle = if (aiEnabled) {
-                    "Unlocked on ${connectedAccount.limits.tierName} • Server endpoint /v1/trade/ai-estimate"
+                    "Unlocked on ${connectedAccount.limits.tierName} • Ready for trade price estimates"
                 } else {
                     "Locked on Free plan • Upgrade to Pro (Monthly/Yearly) or Self-Hosted"
                 },

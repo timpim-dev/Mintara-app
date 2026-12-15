@@ -168,8 +168,8 @@ internal fun AccountSummarySettingsCard(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-                text = "All finance, 3D print, trade, and owed tools work offline. Sign in or create an account " +
-                    "at $DEFAULT_MINTARA_CLOUD_API_URL (or your own server) to unlock cloud sync, request links, and Pro features.",
+                text = "All finance, 3D print, trade, and owed tools work offline. Sign in or create a Mintara Cloud " +
+                    "or Self-Hosted account to unlock cloud sync, request links, and Pro features.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -199,8 +199,13 @@ internal fun AccountSummarySettingsCard(
                 text = connectedAccount.email,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
+            val backendLabel = if (connectedAccount.backendMode == BackendMode.MINTARA_CLOUD) {
+                "Mintara Cloud"
+            } else {
+                connectedAccount.apiBaseUrl
+            }
             Text(
-                text = "${connectedAccount.apiBaseUrl}\n" +
+                text = "$backendLabel\n" +
                     "Limits: ${connectedAccount.limits.maxRequestLinks} links • " +
                     "${connectedAccount.limits.maxCommissionsPerLink}/link • " +
                     "${connectedAccount.limits.maxMessageChars}ch/msg • " +
@@ -324,7 +329,7 @@ private fun AccountCredentialsForm(
     )
     if (formState.serverOption == 0) {
         Text(
-            text = "Cloud API: $DEFAULT_MINTARA_CLOUD_API_URL",
+            text = "Connects securely to Mintara Cloud over HTTPS.",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -355,10 +360,15 @@ private fun AccountCredentialsForm(
 
 @Composable
 private fun ConnectedAccountDetailsBody(account: ConnectedCloudAccount) {
+    val serverLabel = if (account.backendMode == BackendMode.MINTARA_CLOUD) {
+        "Mintara Cloud"
+    } else {
+        account.apiBaseUrl
+    }
     MintaraGroupedCardRow(
         icon = Icons.Outlined.CloudDone,
         title = account.email,
-        subtitle = "${account.limits.tierName} • ${account.apiBaseUrl}",
+        subtitle = "${account.limits.tierName} • $serverLabel",
         position = GroupPosition.SINGLE,
     )
     Text(
