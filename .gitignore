@@ -1,0 +1,41 @@
+# Gradle & Kotlin
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+*.hprof
+
+# Android / IntelliJ / Fleet / VS Code
+.idea/
+*.iml
+.DS_Store
+.vscode/
+*.jks
+*.keystore
+
+# iOS / Xcode
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+iosApp/Pods/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+google-services.json
+GoogleService-Info.plist
+secrets.properties
+
+# Logs & Temp
+*.log
+tmp/
+.kotlin/
