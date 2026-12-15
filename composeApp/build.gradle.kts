@@ -32,10 +32,12 @@ kotlin {
         }
         commonMain.dependencies {
             implementation(projects.shared.core)
+            implementation(projects.shared.designsystem)
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)
+            implementation(compose.materialIconsExtended)
             implementation(compose.components.resources)
         }
         commonTest.dependencies {

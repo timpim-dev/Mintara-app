@@ -29,4 +29,5 @@ dependencyResolutionManagement {
 }
 
 include(":shared:core")
+include(":shared:designsystem")
 include(":composeApp")

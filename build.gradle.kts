@@ -17,6 +17,7 @@ detekt {
     source.setFrom(
         files(
             "shared/core/src",
+            "shared/designsystem/src",
             "composeApp/src",
         ),
     )

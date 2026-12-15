@@ -34,7 +34,7 @@ jobs:
       - name: Run Detekt static analysis
         run: ./gradlew detekt
       - name: Run shared JVM unit tests
-        run: ./gradlew :shared:core:jvmTest
+        run: ./gradlew :shared:core:jvmTest :shared:designsystem:jvmTest
       - name: Assemble Android Debug APK & Lint
         run: ./gradlew :composeApp:assembleDebug :composeApp:lintDebug
 
