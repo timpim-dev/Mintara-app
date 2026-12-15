@@ -43,6 +43,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
@@ -97,7 +98,29 @@ private data class RemoteAuthResponse(
 )
 
 @Serializable
+private data class RemoteVerify2faBody(val challengeId: String, val code: String)
+
+@Serializable
+private data class Remote2faChallengeResponse(
+    val requiresEmail2fa: Boolean = true,
+    val challengeId: String,
+    val emailMasked: String = "",
+    val message: String = "Enter the 6-digit code sent to your email.",
+)
+
+@Serializable
 private data class RemoteErrorResponse(val error: String = "Authentication failed")
+
+sealed interface CloudAuthOutcome {
+    data class Authenticated(val account: ConnectedCloudAccount) : CloudAuthOutcome
+    data class NeedsEmail2fa(
+        val mode: BackendMode,
+        val apiBaseUrl: String,
+        val challengeId: String,
+        val emailMasked: String,
+        val message: String,
+    ) : CloudAuthOutcome
+}
 
 object CloudAuthClient {
     private val jsonConfig = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -114,9 +137,9 @@ object CloudAuthClient {
         email: String,
         password: String,
         isRegister: Boolean,
-    ): Result<ConnectedCloudAccount> = runCatching {
+    ): Result<CloudAuthOutcome> = runCatching {
         val cleanBase = apiBaseUrl.trim().trimEnd('/')
-        require(cleanBase.startsWith("https://")) { "Backend URL must use HTTPS (e.g. $DEFAULT_MINTARA_CLOUD_API_URL)" }
+        require(cleanBase.startsWith("https://")) { "Backend URL must use HTTPS" }
         require(email.contains("@")) { "Enter a valid email address" }
         require(password.length >= 8) { "Password must be at least 8 characters" }
 
@@ -131,26 +154,62 @@ object CloudAuthClient {
                     setBody(RemoteLoginBody(email = email.trim(), password = password))
                 }
             }
+            if (response.status == HttpStatusCode.Accepted) {
+                val ch = response.body<Remote2faChallengeResponse>()
+                return@runCatching CloudAuthOutcome.NeedsEmail2fa(
+                    mode = mode,
+                    apiBaseUrl = cleanBase,
+                    challengeId = ch.challengeId,
+                    emailMasked = ch.emailMasked,
+                    message = ch.message,
+                )
+            }
             if (!response.status.isSuccess()) {
                 val errMsg = runCatching { response.body<RemoteErrorResponse>().error }
                     .getOrDefault("Server returned HTTP ${response.status.value}")
                 error(errMsg)
             }
             val payload = response.body<RemoteAuthResponse>()
-            ConnectedCloudAccount(
-                backendMode = mode,
-                apiBaseUrl = cleanBase,
-                email = payload.email,
-                tenantId = payload.tenantId,
-                accessToken = payload.accessToken,
-                planTier = payload.planTier,
-                limits = payload.limits,
-                storageUsedBytes = payload.storageUsedBytes,
-            )
+            CloudAuthOutcome.Authenticated(payload.toConnectedAccount(mode, cleanBase))
         } finally {
             client.close()
         }
     }
+
+    suspend fun verifyEmail2fa(
+        challenge: CloudAuthOutcome.NeedsEmail2fa,
+        code: String,
+    ): Result<ConnectedCloudAccount> = runCatching {
+        val cleanCode = code.trim()
+        require(cleanCode.length == 6 && cleanCode.all { it.isDigit() }) { "Enter the 6-digit verification code" }
+        val client = createClient()
+        try {
+            val response = client.post("${challenge.apiBaseUrl}/v1/auth/verify-2fa") {
+                contentType(ContentType.Application.Json)
+                setBody(RemoteVerify2faBody(challengeId = challenge.challengeId, code = cleanCode))
+            }
+            if (!response.status.isSuccess()) {
+                val errMsg = runCatching { response.body<RemoteErrorResponse>().error }
+                    .getOrDefault("Verification failed (HTTP ${response.status.value})")
+                error(errMsg)
+            }
+            response.body<RemoteAuthResponse>().toConnectedAccount(challenge.mode, challenge.apiBaseUrl)
+        } finally {
+            client.close()
+        }
+    }
+
+    private fun RemoteAuthResponse.toConnectedAccount(mode: BackendMode, baseUrl: String) =
+        ConnectedCloudAccount(
+            backendMode = mode,
+            apiBaseUrl = baseUrl,
+            email = email,
+            tenantId = tenantId,
+            accessToken = accessToken,
+            planTier = planTier,
+            limits = limits,
+            storageUsedBytes = storageUsedBytes,
+        )
 }
 
 @Composable
@@ -236,22 +295,36 @@ internal fun CloudAccountAuthDialog(
     var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var pending2fa by remember { mutableStateOf<CloudAuthOutcome.NeedsEmail2fa?>(null) }
+    var otpCode by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (connectedAccount != null) "Connected Account" else "Mintara Account")
+            Text(
+                when {
+                    connectedAccount != null -> "Connected Account"
+                    pending2fa != null -> "Email 2FA Verification"
+                    else -> "Mintara Account"
+                },
+            )
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (connectedAccount != null) {
-                    ConnectedAccountDetailsBody(connectedAccount)
-                } else {
-                    AccountCredentialsForm(
+                when {
+                    connectedAccount != null -> ConnectedAccountDetailsBody(connectedAccount)
+                    pending2fa != null -> Email2faStepBody(
+                        challenge = pending2fa!!,
+                        otpCode = otpCode,
+                        errorMsg = errorMsg,
+                        onOtpChange = { otpCode = it.filter(Char::isDigit).take(6) },
+                        onBack = { pending2fa = null; otpCode = ""; errorMsg = null },
+                    )
+                    else -> AccountCredentialsForm(
                         formState = AuthFormState(serverOption, authAction, customUrl, email, password, errorMsg),
                         onServerChange = { serverOption = it },
                         onActionChange = { authAction = it },
@@ -263,40 +336,104 @@ internal fun CloudAccountAuthDialog(
             }
         },
         confirmButton = {
-            if (connectedAccount != null) {
-                TextButton(onClick = { onSignOut(); onDismiss() }) { Text("Sign Out") }
-            } else {
-                TextButton(
-                    enabled = !isLoading,
-                    onClick = {
-                        isLoading = true
-                        errorMsg = null
-                        val mode = if (serverOption == 0) BackendMode.MINTARA_CLOUD else BackendMode.SELF_HOSTED
-                        val url = if (serverOption == 0) DEFAULT_MINTARA_CLOUD_API_URL else customUrl
-                        scope.launch {
-                            val res = CloudAuthClient.authenticate(
-                                mode = mode,
-                                apiBaseUrl = url,
-                                email = email,
-                                password = password,
-                                isRegister = authAction == 1,
-                            )
-                            isLoading = false
-                            res.onSuccess {
-                                onAuthenticated(it)
-                                onDismiss()
-                            }.onFailure { ex ->
-                                errorMsg = ex.message ?: "Could not reach backend server"
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (isLoading) "Connecting…" else if (authAction == 1) "Create Account" else "Log In")
-                }
-            }
+            AuthDialogConfirmButton(
+                connectedAccount = connectedAccount,
+                pending2fa = pending2fa,
+                isRegister = authAction == 1,
+                isLoading = isLoading,
+                onSignOut = { onSignOut(); onDismiss() },
+                onSubmit = {
+                    isLoading = true
+                    errorMsg = null
+                    scope.launch {
+                        submitAuthStep(
+                            pending2fa = pending2fa,
+                            otpCode = otpCode,
+                            form = AuthFormState(serverOption, authAction, customUrl, email, password, null),
+                            onChallenge = { pending2fa = it; otpCode = "" },
+                            onSuccess = { onAuthenticated(it); onDismiss() },
+                            onError = { errorMsg = it },
+                        )
+                        isLoading = false
+                    }
+                },
+            )
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+private suspend fun submitAuthStep(
+    pending2fa: CloudAuthOutcome.NeedsEmail2fa?,
+    otpCode: String,
+    form: AuthFormState,
+    onChallenge: (CloudAuthOutcome.NeedsEmail2fa) -> Unit,
+    onSuccess: (ConnectedCloudAccount) -> Unit,
+    onError: (String) -> Unit,
+) {
+    if (pending2fa != null) {
+        CloudAuthClient.verifyEmail2fa(pending2fa, otpCode)
+            .onSuccess(onSuccess)
+            .onFailure { onError(it.message ?: "Invalid 2FA code") }
+        return
+    }
+    val mode = if (form.serverOption == 0) BackendMode.MINTARA_CLOUD else BackendMode.SELF_HOSTED
+    val url = if (form.serverOption == 0) DEFAULT_MINTARA_CLOUD_API_URL else form.customUrl
+    CloudAuthClient.authenticate(mode, url, form.email, form.password, form.authAction == 1)
+        .onSuccess { outcome ->
+            when (outcome) {
+                is CloudAuthOutcome.Authenticated -> onSuccess(outcome.account)
+                is CloudAuthOutcome.NeedsEmail2fa -> onChallenge(outcome)
+            }
+        }
+        .onFailure { onError(it.message ?: "Could not reach backend server") }
+}
+
+@Composable
+private fun AuthDialogConfirmButton(
+    connectedAccount: ConnectedCloudAccount?,
+    pending2fa: CloudAuthOutcome.NeedsEmail2fa?,
+    isRegister: Boolean,
+    isLoading: Boolean,
+    onSignOut: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    if (connectedAccount != null) {
+        TextButton(onClick = onSignOut) { Text("Sign Out") }
+    } else {
+        TextButton(enabled = !isLoading, onClick = onSubmit) {
+            Text(
+                when {
+                    isLoading -> "Verifying…"
+                    pending2fa != null -> "Verify 6-Digit Code"
+                    isRegister -> "Create Account"
+                    else -> "Log In"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Email2faStepBody(
+    challenge: CloudAuthOutcome.NeedsEmail2fa,
+    otpCode: String,
+    errorMsg: String?,
+    onOtpChange: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    Text(
+        text = "We emailed a 6-digit verification code to ${challenge.emailMasked}.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    OutlinedTextField(
+        value = otpCode,
+        onValueChange = onOtpChange,
+        label = { Text("6-Digit Code") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    TextButton(onClick = onBack) { Text("Use a different email") }
 }
 
 private data class AuthFormState(

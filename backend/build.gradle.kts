@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.ktor.server.status.pages)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.jakarta.mail)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.ktor.server.test.host)
