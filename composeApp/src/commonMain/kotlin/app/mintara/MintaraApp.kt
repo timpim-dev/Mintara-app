@@ -250,11 +250,9 @@ private fun MintaraDestinationHost(
                 repository = deps.financeRepository,
                 subscriptionRepository = deps.subscriptionRepository,
             )
-            MintaraDestination.WORK -> SectionShellScreen(
-                title = "Work & Owed",
-                subtitle = "Freelance commissions, deposits, repayments, and reminders",
-                emptyTitle = "No commissions or balances yet",
-                emptyDescription = "Commission workflows and money-owed schedules are wired in Stacks 6–7.",
+            MintaraDestination.WORK -> WorkFeatureScreen(
+                workspaceId = financeState.workspace.id,
+                deps = deps,
             )
             MintaraDestination.TOOLS -> SectionShellScreen(
                 title = "Specialist Tools",

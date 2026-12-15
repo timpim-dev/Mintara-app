@@ -1,0 +1,46 @@
+-- Commissions & Payments queries (schema v4+)
+
+selectCommissions:
+SELECT * FROM commission
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY updated_at_utc DESC;
+
+selectCommissionById:
+SELECT * FROM commission
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+insertCommission:
+INSERT INTO commission(
+    id, workspace_id, client_id, client_name, title, description, commission_type, status,
+    currency_code, quoted_price_minor, accepted_price_minor, deposit_requested_minor,
+    due_date_iso, delivered_at_utc, revision_count, revision_notes, internal_notes,
+    client_visible_notes, linked_estimate_id, actual_cost_minor,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?, ?, NULL, ?, ?, 0, NULL, 1);
+
+updateCommissionStatus:
+UPDATE commission
+SET status = ?, delivered_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+linkEstimateToCommission:
+UPDATE commission
+SET linked_estimate_id = ?, quoted_price_minor = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+selectCommissionPayments:
+SELECT * FROM commission_payment
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY paid_at_utc DESC;
+
+selectPaymentsForCommission:
+SELECT * FROM commission_payment
+WHERE workspace_id = ? AND commission_id = ? AND is_deleted = 0
+ORDER BY paid_at_utc ASC;
+
+insertCommissionPayment:
+INSERT INTO commission_payment(
+    id, workspace_id, commission_id, payment_kind, amount_minor, currency_code,
+    paid_at_utc, linked_transaction_id, payment_request_id, notes,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, 1);
