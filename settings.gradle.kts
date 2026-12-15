@@ -30,4 +30,7 @@ dependencyResolutionManagement {
 
 include(":shared:core")
 include(":shared:designsystem")
+include(":shared:database")
+include(":shared:domain")
+include(":shared:data")
 include(":composeApp")

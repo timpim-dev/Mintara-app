@@ -1,0 +1,150 @@
+-- Queries for MintaraDatabase (schema derived from 1.sqm -> 2.sqm)
+
+-- Workspace
+selectWorkspace:
+SELECT * FROM local_workspace LIMIT 1;
+
+insertWorkspace:
+INSERT INTO local_workspace(
+    id, display_name, default_currency, theme_mode, accent_palette,
+    dynamic_color_enabled, reduced_motion, created_at_utc, updated_at_utc
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateWorkspacePreferences:
+UPDATE local_workspace
+SET default_currency = ?, theme_mode = ?, accent_palette = ?,
+    dynamic_color_enabled = ?, reduced_motion = ?, updated_at_utc = ?
+WHERE id = ?;
+
+-- Backend connection (singleton id = 1)
+selectBackendConnection:
+SELECT * FROM backend_connection WHERE id = 1;
+
+upsertBackendConnection:
+INSERT OR REPLACE INTO backend_connection(
+    id, workspace_id, mode, base_url, server_fingerprint,
+    capabilities_json, last_sync_at_utc, status, updated_at_utc
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Accounts
+selectActiveAccounts:
+SELECT * FROM account
+WHERE workspace_id = ? AND is_deleted = 0 AND is_archived = 0
+ORDER BY sort_order ASC, name ASC;
+
+selectAllAccountsForBackup:
+SELECT * FROM account
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY sort_order ASC, name ASC;
+
+selectAccountById:
+SELECT * FROM account WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+insertAccount:
+INSERT INTO account(
+    id, workspace_id, name, type, currency_code, opening_balance_minor,
+    is_archived, sort_order, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+archiveAccount:
+UPDATE account
+SET is_archived = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+softDeleteAccount:
+UPDATE account
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+-- Categories
+selectCategories:
+SELECT * FROM category
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY is_builtin DESC, name ASC;
+
+insertCategory:
+INSERT INTO category(
+    id, workspace_id, parent_id, name, kind, icon_key, color_hex,
+    is_builtin, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+reassignCategoryTransactions:
+UPDATE financial_transaction
+SET category_id = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE workspace_id = ? AND category_id = ? AND is_deleted = 0;
+
+softDeleteCategory:
+UPDATE category
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+-- Transactions & Transfers
+selectTransactionsByWorkspace:
+SELECT * FROM financial_transaction
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY occurred_at_utc DESC, created_at_utc DESC;
+
+selectTransactionsByAccount:
+SELECT * FROM financial_transaction
+WHERE workspace_id = ? AND account_id = ? AND is_deleted = 0
+ORDER BY occurred_at_utc DESC, created_at_utc DESC;
+
+findTransactionByDedupeHash:
+SELECT * FROM financial_transaction
+WHERE workspace_id = ? AND import_dedupe_hash = ? AND is_deleted = 0
+LIMIT 1;
+
+insertTransaction:
+INSERT INTO financial_transaction(
+    id, workspace_id, account_id, category_id, kind, amount_minor, currency_code,
+    occurred_at_utc, payee, notes, tags_json, receipt_file_id, transfer_id,
+    import_dedupe_hash, is_pending, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+softDeleteTransaction:
+UPDATE financial_transaction
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+insertTransfer:
+INSERT INTO transfer(
+    id, workspace_id, from_account_id, to_account_id, from_amount_minor, from_currency_code,
+    to_amount_minor, to_currency_code, exchange_rate_decimal, occurred_at_utc, notes,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+-- Budgets
+selectBudgets:
+SELECT * FROM budget
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY start_date_iso DESC, name ASC;
+
+insertBudget:
+INSERT INTO budget(
+    id, workspace_id, name, category_id, period_type, start_date_iso, end_date_iso,
+    limit_minor, currency_code, rollover_enabled, alert_threshold_pct, is_template,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+softDeleteBudget:
+UPDATE budget
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+-- Sync Outbox & Audit
+insertOutboxOperation:
+INSERT INTO sync_outbox(
+    operation_id, workspace_id, entity_type, entity_id, operation_type,
+    base_version, payload_json, attempt_count, next_retry_at_utc, last_error,
+    status, created_at_utc, updated_at_utc
+) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 'PENDING', ?, ?);
+
+selectPendingOutbox:
+SELECT * FROM sync_outbox
+WHERE workspace_id = ? AND status = 'PENDING'
+ORDER BY created_at_utc ASC;
+
+insertAuditEvent:
+INSERT INTO audit_event(
+    id, workspace_id, actor_type, event_type, target_type, target_id, metadata_json, occurred_at_utc
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);

@@ -18,6 +18,9 @@ detekt {
         files(
             "shared/core/src",
             "shared/designsystem/src",
+            "shared/database/src",
+            "shared/domain/src",
+            "shared/data/src",
             "composeApp/src",
         ),
     )

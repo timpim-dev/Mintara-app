@@ -1,0 +1,3 @@
+-- Schema Version 2: Add non-destructive accessibility and dynamic color preferences to local_workspace.
+ALTER TABLE local_workspace ADD COLUMN dynamic_color_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_workspace ADD COLUMN reduced_motion INTEGER NOT NULL DEFAULT 0;
