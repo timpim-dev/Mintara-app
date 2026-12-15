@@ -254,11 +254,9 @@ private fun MintaraDestinationHost(
                 workspaceId = financeState.workspace.id,
                 deps = deps,
             )
-            MintaraDestination.TOOLS -> SectionShellScreen(
-                title = "Specialist Tools",
-                subtitle = "3D printing cost estimator, filament catalog, and trade evaluator",
-                emptyTitle = "Calculators coming in Stacks 8–9",
-                emptyDescription = "Decimal-safe 3D printing cost estimation and trade fairness evaluation will appear here.",
+            MintaraDestination.TOOLS -> ToolsFeatureScreen(
+                workspaceId = financeState.workspace.id,
+                deps = deps,
             )
             MintaraDestination.SETTINGS -> SettingsShellScreen(
                 settings = themeSettings,
@@ -350,24 +348,6 @@ private fun DashboardScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SectionShellScreen(
-    title: String,
-    subtitle: String,
-    emptyTitle: String,
-    emptyDescription: String,
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(MintaraSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(MintaraSpacing.lg),
-    ) {
-        item { MintaraSectionHeader(title = title, subtitle = subtitle) }
-        item { MintaraOfflineBanner() }
-        item { MintaraEmptyState(title = emptyTitle, description = emptyDescription) }
     }
 }
 

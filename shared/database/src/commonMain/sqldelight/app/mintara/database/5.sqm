@@ -1,0 +1,67 @@
+-- Schema Version 6: 3D Printing Filament Catalog, Printer Profiles, and Saved Print Estimates.
+
+CREATE TABLE filament (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    material_type TEXT NOT NULL CHECK (material_type IN ('PLA', 'PLA_PLUS', 'PETG', 'ABS', 'ASA', 'TPU', 'NYLON', 'PC', 'SPECIALTY')),
+    brand TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    color_name TEXT NOT NULL,
+    spool_weight_grams_decimal TEXT NOT NULL,
+    spool_price_minor INTEGER NOT NULL CHECK (spool_price_minor > 0),
+    currency_code TEXT NOT NULL,
+    region TEXT,
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    is_custom INTEGER NOT NULL DEFAULT 1,
+    source_name TEXT,
+    source_url TEXT,
+    source_updated_at_utc INTEGER,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE TABLE printer_profile (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    power_watts_decimal TEXT NOT NULL,
+    electricity_price_per_kwh_decimal TEXT NOT NULL,
+    currency_code TEXT NOT NULL,
+    wear_cost_per_hour_minor INTEGER NOT NULL DEFAULT 0 CHECK (wear_cost_per_hour_minor >= 0),
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE TABLE print_estimate (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    currency_code TEXT NOT NULL,
+    estimated_grams_decimal TEXT NOT NULL,
+    waste_grams_decimal TEXT NOT NULL DEFAULT '0',
+    print_duration_minutes INTEGER NOT NULL CHECK (print_duration_minutes >= 0),
+    failure_model TEXT NOT NULL CHECK (failure_model IN ('ADDED_WASTE_PCT', 'EXPECTED_PROBABILITY')),
+    failure_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (failure_rate_bps BETWEEN 0 AND 8500),
+    pricing_mode TEXT NOT NULL CHECK (pricing_mode IN ('TARGET_MARKUP', 'TARGET_MARGIN')),
+    target_rate_bps INTEGER NOT NULL DEFAULT 3000,
+    total_cost_minor INTEGER NOT NULL,
+    suggested_price_minor INTEGER NOT NULL,
+    expected_profit_minor INTEGER NOT NULL,
+    profit_margin_bps INTEGER NOT NULL,
+    assumptions_text TEXT NOT NULL,
+    is_preset INTEGER NOT NULL DEFAULT 0,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);

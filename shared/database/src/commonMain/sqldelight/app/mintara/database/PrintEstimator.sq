@@ -1,0 +1,39 @@
+-- 3D Printing Estimator queries (schema v6+)
+
+selectFilaments:
+SELECT * FROM filament
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY is_favorite DESC, brand ASC, product_name ASC;
+
+insertFilament:
+INSERT INTO filament(
+    id, workspace_id, material_type, brand, product_name, color_name,
+    spool_weight_grams_decimal, spool_price_minor, currency_code, region,
+    is_favorite, is_custom, source_name, source_url, source_updated_at_utc,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+selectPrinterProfiles:
+SELECT * FROM printer_profile
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY name ASC;
+
+insertPrinterProfile:
+INSERT INTO printer_profile(
+    id, workspace_id, name, power_watts_decimal, electricity_price_per_kwh_decimal,
+    currency_code, wear_cost_per_hour_minor, created_at_utc, updated_at_utc,
+    is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+selectPrintEstimates:
+SELECT * FROM print_estimate
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY updated_at_utc DESC;
+
+insertPrintEstimate:
+INSERT INTO print_estimate(
+    id, workspace_id, title, currency_code, estimated_grams_decimal, waste_grams_decimal,
+    print_duration_minutes, failure_model, failure_rate_bps, pricing_mode, target_rate_bps,
+    total_cost_minor, suggested_price_minor, expected_profit_minor, profit_margin_bps,
+    assumptions_text, is_preset, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
