@@ -2,17 +2,13 @@ package app.mintara
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -21,15 +17,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
+import app.mintara.designsystem.components.GroupPosition
+import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
+import app.mintara.designsystem.components.MintaraGroupedCardRow
+import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraSectionHeader
-import app.mintara.designsystem.components.MintaraStatusBadge
-import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.trades.ItemCondition
 import app.mintara.domain.trades.SavedTradeEvaluation
@@ -49,32 +52,28 @@ internal fun LazyListScope.tradeEvaluatorTabItems(
     if (savedTrades.isNotEmpty()) {
         item { MintaraSectionHeader(title = "Saved Trade Evaluations") }
         items(savedTrades, key = { it.id }) { trade ->
-            MintaraCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(trade.title, style = MaterialTheme.typography.titleMedium)
-                    MintaraStatusBadge(label = trade.verdict.label, tone = verdictTone(trade.verdict))
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Offered: ${trade.totalOffered.formatPlain()} • Received: ${trade.totalReceived.formatPlain()} " +
-                        "(Diff: ${trade.difference.formatPlain()})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.CompareArrows,
+                title = trade.title,
+                subtitle = "${trade.verdict.label} • Diff: ${trade.difference.formatPlain()}",
+                position = GroupPosition.SINGLE,
+                trailing = {
+                    Text(
+                        "${trade.percentageDifferenceBps / 100}%",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                },
+            )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TradeEvaluatorCard(
     workspaceId: String,
     onSaveTrade: (SavedTradeEvaluation, List<TradeItemInput>) -> Unit,
 ) {
+    val currencies = listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP)
     var title by remember { mutableStateOf("Gear Trade") }
     var currency by remember { mutableStateOf(CurrencyCode.USD) }
     var offeredName by remember { mutableStateOf("Offered Item") }
@@ -98,50 +97,96 @@ private fun TradeEvaluatorCard(
         ) to items
     }.getOrNull()
 
-    MintaraCard {
-        Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Trade title") })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
-                    FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        evaluated?.let { (eval, _) -> TradeVerdictHeroRow(eval) }
+        MintaraCard {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                MintaraExpressiveSegmentedBar(
+                    options = currencies.map { it.code },
+                    selectedIndex = currencies.indexOf(currency),
+                    onSelect = { idx -> currency = currencies[idx] },
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Trade title") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = offeredName,
+                        onValueChange = { offeredName = it },
+                        label = { Text("You offer") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = offeredValueStr,
+                        onValueChange = { offeredValueStr = it },
+                        label = { Text("Value (${currency.code})") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = receivedName,
+                        onValueChange = { receivedName = it },
+                        label = { Text("You receive") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = receivedValueStr,
+                        onValueChange = { receivedValueStr = it },
+                        label = { Text("Value (${currency.code})") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                evaluated?.let { (eval, _) ->
+                    Text(
+                        eval.uncertaintyDisclosure,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-            OutlinedTextField(value = offeredName, onValueChange = { offeredName = it }, label = { Text("Item you offer") })
-            OutlinedTextField(
-                value = offeredValueStr,
-                onValueChange = { offeredValueStr = it },
-                label = { Text("Offered value (${currency.code})") },
+        }
+        evaluated?.let { (eval, items) ->
+            MintaraExpressiveCtaButton(
+                label = "Save Trade Evaluation",
+                icon = Icons.Outlined.Save,
+                onClick = { onSaveTrade(eval, items) },
             )
-            OutlinedTextField(value = receivedName, onValueChange = { receivedName = it }, label = { Text("Item you receive") })
-            OutlinedTextField(
-                value = receivedValueStr,
-                onValueChange = { receivedValueStr = it },
-                label = { Text("Received value (${currency.code})") },
-            )
-            evaluated?.let { (eval, items) ->
-                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                MintaraStatusBadge(label = eval.verdict.label, tone = verdictTone(eval.verdict))
-                Text(
-                    "Difference: ${eval.difference.formatPlain()} (${eval.percentageDifferenceBps / 100}%)",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    eval.uncertaintyDisclosure,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
-                    onClick = { onSaveTrade(eval, items) },
-                    modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-                ) { Text("Save Evaluation") }
-            }
         }
     }
 }
 
-private fun verdictTone(verdict: TradeVerdict): StatusTone = when (verdict) {
-    TradeVerdict.FAVORABLE, TradeVerdict.SLIGHTLY_FAVORABLE -> StatusTone.POSITIVE
-    TradeVerdict.BALANCED -> StatusTone.NEUTRAL
-    TradeVerdict.SLIGHTLY_UNFAVORABLE -> StatusTone.WARNING
-    TradeVerdict.UNFAVORABLE -> StatusTone.NEGATIVE
+@Composable
+private fun TradeVerdictHeroRow(eval: SavedTradeEvaluation) {
+    val (bg, fg) = verdictBentoColors(eval.verdict)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MintaraBentoTile(
+            valueText = eval.difference.formatPlain(),
+            label = eval.verdict.label,
+            subtitle = "Offered ${eval.totalOffered.formatPlain()} vs ${eval.totalReceived.formatPlain()}",
+            containerColor = bg,
+            contentColor = fg,
+            minHeight = 144.dp,
+            modifier = Modifier.weight(1f),
+        )
+        MintaraScallopBadge(
+            primaryText = "${eval.percentageDifferenceBps / 100}%",
+            secondaryText = "Delta",
+            size = 140.dp,
+            lobes = 12,
+        )
+    }
+}
+
+private fun verdictBentoColors(verdict: TradeVerdict): Pair<Color, Color> = when (verdict) {
+    TradeVerdict.FAVORABLE, TradeVerdict.SLIGHTLY_FAVORABLE -> Color(0xFF235205) to Color(0xFFD9F7A3)
+    TradeVerdict.BALANCED -> Color(0xFF064C8C) to Color(0xFFEAF4FF)
+    TradeVerdict.SLIGHTLY_UNFAVORABLE, TradeVerdict.UNFAVORABLE -> Color(0xFF8B3100) to Color(0xFFFFEDE4)
 }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,9 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,11 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
+import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraStatusBadge
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
@@ -53,24 +54,26 @@ internal fun LazyListScope.owedTabItems(
     val owedToMe = DebtRepaymentEngine.summarizeOpenByCurrency(debts, repayments, DebtDirection.THEY_OWE_ME)
     val iOwe = DebtRepaymentEngine.summarizeOpenByCurrency(debts, repayments, DebtDirection.I_OWE_THEM)
 
-    if (owedToMe.isNotEmpty() || iOwe.isNotEmpty()) {
-        item {
-            MintaraCard(emphasized = true) {
-                Text("Balances Owed", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                owedToMe.values.forEach { Text("Owed to you: ${it.formatPlain()}", style = MaterialTheme.typography.bodyLarge) }
-                iOwe.values.forEach { Text("You owe: ${it.formatPlain()}", style = MaterialTheme.typography.bodyLarge) }
-            }
-        }
-    }
-
     item {
-        Button(
-            onClick = onAddDebt,
-            modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Text("  Add Owed / Reimbursement")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MintaraBentoTile(
+                valueText = owedToMe.values.firstOrNull()?.formatPlain() ?: "0.00",
+                label = "Owed to You",
+                subtitle = "To receive",
+                containerColor = Color(0xFF064C8C),
+                contentColor = Color(0xFFEAF4FF),
+                minHeight = 132.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MintaraBentoTile(
+                valueText = iOwe.values.firstOrNull()?.formatPlain() ?: "0.00",
+                label = "You Owe",
+                subtitle = "To repay",
+                containerColor = Color(0xFF8B3100),
+                contentColor = Color(0xFFFFEDE4),
+                minHeight = 132.dp,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 
@@ -78,7 +81,7 @@ internal fun LazyListScope.owedTabItems(
         item {
             MintaraEmptyState(
                 title = "No money owed records",
-                description = "Track money lent, borrowed, shared purchases, or reimbursements with transparent principal breakdowns.",
+                description = "Track lent, borrowed, shared purchases, or reimbursements with transparent principal breakdowns.",
             )
         }
     } else {
@@ -96,7 +99,10 @@ internal fun LazyListScope.owedTabItems(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(debt.counterpartyName, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            debt.counterpartyName,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        )
                         Text(
                             "${debt.direction.label} • ${debt.category.label}",
                             style = MaterialTheme.typography.bodyMedium,
@@ -111,8 +117,8 @@ internal fun LazyListScope.owedTabItems(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "Current balance: ${breakdown.currentBalance.formatPlain()}",
-                    style = MaterialTheme.typography.titleMedium,
+                    "Balance: ${breakdown.currentBalance.formatPlain()}",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                 )
                 if (breakdown.derivedStatus != DebtStatus.SETTLED) {
                     Spacer(modifier = Modifier.height(MintaraSpacing.sm))
@@ -120,6 +126,14 @@ internal fun LazyListScope.owedTabItems(
                 }
             }
         }
+    }
+
+    item {
+        MintaraExpressiveCtaButton(
+            label = "Add Owed / Reimbursement",
+            icon = Icons.Outlined.Add,
+            onClick = onAddDebt,
+        )
     }
 }
 

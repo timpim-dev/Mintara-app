@@ -7,18 +7,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,13 +37,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
+import app.mintara.core.time.MintaraClock
+import app.mintara.designsystem.components.GroupPosition
+import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
-import app.mintara.designsystem.components.MintaraSectionHeader
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
+import app.mintara.designsystem.components.MintaraGroupedCardRow
+import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraStatusBadge
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
@@ -55,18 +67,14 @@ import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.repository.FinanceLedgerRepository
 import app.mintara.domain.repository.NewTransactionRequest
 import app.mintara.domain.repository.SubscriptionRepository
-import app.mintara.domain.subscriptions.BillingIntervalUnit
-import app.mintara.domain.subscriptions.RecurrenceEngine
 import app.mintara.domain.subscriptions.Subscription
-import app.mintara.domain.subscriptions.SubscriptionCandidate
 import kotlinx.coroutines.launch
-import app.mintara.core.time.MintaraClock
 
 private enum class MoneyTab(val label: String) {
     ACCOUNTS("Accounts"),
-    TRANSACTIONS("Transactions"),
+    TRANSACTIONS("Ledger"),
     BUDGETS("Budgets"),
-    SUBSCRIPTIONS("Recurring"),
+    SUBSCRIPTIONS("Bills"),
 }
 
 private enum class MoneyDialog {
@@ -76,7 +84,6 @@ private enum class MoneyDialog {
     SUBSCRIPTION,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MoneyFeatureScreen(
     state: WorkspaceFinanceState,
@@ -89,28 +96,22 @@ fun MoneyFeatureScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(MintaraSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(MintaraSpacing.md),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            MintaraSectionHeader(
-                title = "Money",
-                subtitle = "Offline-first accounts, reconciled ledger, transfers, and budgets",
+            Text(
+                text = "Money",
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         item {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-            ) {
-                MoneyTab.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        label = { Text(tab.label) },
-                    )
-                }
-            }
+            MintaraExpressiveSegmentedBar(
+                options = MoneyTab.entries.map { it.label },
+                selectedIndex = MoneyTab.entries.indexOf(selectedTab),
+                onSelect = { idx -> selectedTab = MoneyTab.entries[idx] },
+            )
         }
         when (selectedTab) {
             MoneyTab.ACCOUNTS -> accountsTabItems(
@@ -170,43 +171,61 @@ private fun LazyListScope.accountsTabItems(
     transactions: List<LedgerTransaction>,
     onAddAccount: () -> Unit,
 ) {
+    val reconciled = accounts.map { LedgerAccountingEngine.reconcileAccount(it, transactions) }
+    val totals = LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
     item {
-        Button(
-            onClick = onAddAccount,
-            modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Text("  Add Account")
+            MintaraBentoTile(
+                valueText = totals.values.firstOrNull()?.formatPlain() ?: "0.00",
+                label = "Active Balance",
+                subtitle = "${accounts.size} account(s)",
+                containerColor = Color(0xFF235205),
+                contentColor = Color(0xFFD9F7A3),
+                minHeight = 140.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MintaraScallopBadge(
+                primaryText = accounts.size.toString(),
+                secondaryText = "Accounts",
+                size = 136.dp,
+                lobes = 12,
+            )
         }
     }
     if (accounts.isEmpty()) {
         item {
             MintaraEmptyState(
                 title = "No accounts yet",
-                description = "Create a Cash, Bank, Savings, or Custom account to start tracking your ledger offline.",
+                description = "Create Cash, Bank, Savings, or Custom accounts. Balances reconcile directly from ledger entries.",
             )
         }
     } else {
         items(accounts, key = { it.id }) { account ->
-            val reconciled = LedgerAccountingEngine.reconcileAccount(account, transactions)
-            MintaraCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(account.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${account.type.name} • ${reconciled.transactionCount} entries",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(reconciled.currentBalance.formatPlain(), style = MaterialTheme.typography.titleLarge)
-                }
-            }
+            val rec = LedgerAccountingEngine.reconcileAccount(account, transactions)
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.AccountBalance,
+                title = account.name,
+                subtitle = "${account.type.name} • ${rec.transactionCount} entries",
+                position = GroupPosition.SINGLE,
+                trailing = {
+                    Text(
+                        text = rec.currentBalance.formatPlain(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                },
+            )
         }
+    }
+    item {
+        MintaraExpressiveCtaButton(
+            label = "Add Local Account",
+            icon = Icons.Outlined.Add,
+            onClick = onAddAccount,
+        )
     }
 }
 
@@ -216,52 +235,68 @@ private fun LazyListScope.transactionsTabItems(
     onAddTransaction: () -> Unit,
     onDeleteTransaction: (String) -> Unit,
 ) {
+    val summary = LedgerAccountingEngine.summarizePeriodByCurrency(transactions, 0L, Long.MAX_VALUE).values.firstOrNull()
     item {
-        Button(
-            onClick = onAddTransaction,
-            enabled = accounts.isNotEmpty(),
-            modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Text("  Record Transaction")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MintaraBentoTile(
+                valueText = summary?.totalIncome?.formatPlain() ?: "0.00",
+                label = "Total In",
+                subtitle = "Income & refunds",
+                containerColor = Color(0xFF064C8C),
+                contentColor = Color(0xFFEAF4FF),
+                minHeight = 128.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MintaraBentoTile(
+                valueText = summary?.totalExpenses?.formatPlain() ?: "0.00",
+                label = "Total Out",
+                subtitle = "Transfers excluded",
+                containerColor = Color(0xFF8B3100),
+                contentColor = Color(0xFFFFEDE4),
+                minHeight = 128.dp,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
     if (transactions.isEmpty()) {
         item {
             MintaraEmptyState(
-                title = "No transactions yet",
+                title = "No ledger entries yet",
                 description = if (accounts.isEmpty()) {
-                    "Add an account first, then record income, expenses, or transfers."
+                    "Add an account first, then record income, expenses, or atomic transfers."
                 } else {
-                    "Record your first income or expense entry. Transfers are tracked separately without inflating totals."
+                    "Record your first transaction below. Everything stays local and offline."
                 },
             )
         }
     } else {
         items(transactions, key = { it.id }) { tx ->
-            val tone = when (tx.kind) {
-                TransactionKind.INCOME, TransactionKind.REFUND -> StatusTone.POSITIVE
-                TransactionKind.EXPENSE -> StatusTone.NEGATIVE
-                else -> StatusTone.NEUTRAL
-            }
-            MintaraCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(tx.payee ?: tx.kind.name, style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        MintaraStatusBadge(label = tx.kind.name, tone = tone)
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.ReceiptLong,
+                title = tx.payee ?: tx.kind.name,
+                subtitle = tx.kind.name,
+                position = GroupPosition.SINGLE,
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = tx.amount.formatPlain(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        IconButton(onClick = { onDeleteTransaction(tx.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete transaction")
+                        }
                     }
-                    Text(tx.amount.formatPlain(), style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { onDeleteTransaction(tx.id) }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete transaction")
-                    }
-                }
-            }
+                },
+            )
         }
+    }
+    item {
+        MintaraExpressiveCtaButton(
+            label = "Record Transaction",
+            icon = Icons.Outlined.Add,
+            enabled = accounts.isNotEmpty(),
+            onClick = onAddTransaction,
+        )
     }
 }
 
@@ -270,20 +305,11 @@ private fun LazyListScope.budgetsTabItems(
     transactions: List<LedgerTransaction>,
     onAddBudget: () -> Unit,
 ) {
-    item {
-        Button(
-            onClick = onAddBudget,
-            modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Text("  Create Budget")
-        }
-    }
     if (budgets.isEmpty()) {
         item {
             MintaraEmptyState(
                 title = "No budgets configured",
-                description = "Set monthly or category spending limits with threshold alerts.",
+                description = "Set monthly or category spending caps with color-independent threshold alerts.",
             )
         }
     } else {
@@ -295,25 +321,41 @@ private fun LazyListScope.budgetsTabItems(
                 progress.isAlertThresholdReached -> "Near limit" to StatusTone.WARNING
                 else -> "On track" to StatusTone.POSITIVE
             }
-            MintaraCard {
+            MintaraCard(emphasized = !progress.isOverspent) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(budget.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = budget.name,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
                     MintaraStatusBadge(label = statusText, tone = tone)
                 }
-                Spacer(modifier = Modifier.height(MintaraSpacing.sm))
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(8.dp))
-                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    "${progress.spent.formatPlain()} spent of ${budget.limit.formatPlain()}",
+                    text = progress.spent.formatPlain(),
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
+                )
+                Text(
+                    text = "of ${budget.limit.formatPlain()} limit • Remaining: ${progress.remaining.formatPlain()}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(percent = 50)),
                 )
             }
         }
+    }
+    item {
+        MintaraExpressiveCtaButton(
+            label = "Create Budget",
+            icon = Icons.Outlined.Add,
+            onClick = onAddBudget,
+        )
     }
 }
 

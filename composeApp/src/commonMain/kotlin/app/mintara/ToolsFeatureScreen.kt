@@ -2,19 +2,18 @@ package app.mintara
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,31 +24,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.DecimalAmount
 import app.mintara.core.money.Money
 import app.mintara.core.time.MintaraClock
+import app.mintara.designsystem.components.GroupPosition
+import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
+import app.mintara.designsystem.components.MintaraGroupedCardRow
+import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraSectionHeader
-import app.mintara.designsystem.components.MintaraStatusBadge
-import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.printestimator.FailureModel
 import app.mintara.domain.printestimator.PricingMode
 import app.mintara.domain.printestimator.PrintCostCalculator
 import app.mintara.domain.printestimator.PrintEstimateInput
+import app.mintara.domain.printestimator.PrintEstimateResult
 import app.mintara.domain.printestimator.SavedPrintEstimate
 import kotlinx.coroutines.launch
 
 private enum class ToolsTab(val label: String) {
-    PRINT_ESTIMATOR("3D Print Estimator"),
-    TRADE_EVALUATOR("Trade Evaluator"),
+    PRINT_ESTIMATOR("3D Print"),
+    TRADE_EVALUATOR("Trade"),
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsFeatureScreen(
     workspaceId: String,
@@ -62,21 +69,22 @@ fun ToolsFeatureScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(MintaraSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(MintaraSpacing.md),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            MintaraSectionHeader(
-                title = "Specialist Tools",
-                subtitle = "Offline 3D printing cost estimator and trade fairness evaluator",
+            Text(
+                text = "Tools",
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                ToolsTab.entries.forEach { tab ->
-                    FilterChip(selected = selectedTab == tab, onClick = { selectedTab = tab }, label = { Text(tab.label) })
-                }
-            }
+            MintaraExpressiveSegmentedBar(
+                options = ToolsTab.entries.map { it.label },
+                selectedIndex = ToolsTab.entries.indexOf(selectedTab),
+                onSelect = { idx -> selectedTab = ToolsTab.entries[idx] },
+            )
         }
         if (selectedTab == ToolsTab.TRADE_EVALUATOR) {
             tradeEvaluatorTabItems(
@@ -121,32 +129,29 @@ fun ToolsFeatureScreen(
             if (savedEstimates.isNotEmpty()) {
                 item { MintaraSectionHeader(title = "Saved Estimates") }
                 items(savedEstimates, key = { it.id }) { est ->
-                    MintaraCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(est.title, style = MaterialTheme.typography.titleMedium)
-                            Text(est.suggestedPrice.formatPlain(), style = MaterialTheme.typography.titleMedium)
-                        }
-                        Text(
-                            "Cost: ${est.totalCost.formatPlain()} • Profit: ${est.expectedProfit.formatPlain()} " +
-                                "(${est.profitMarginBps / 100}% margin)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    MintaraGroupedCardRow(
+                        icon = Icons.Outlined.BookmarkAdded,
+                        title = est.title,
+                        subtitle = "Cost: ${est.totalCost.formatPlain()} • Margin: ${est.profitMarginBps / 100}%",
+                        position = GroupPosition.SINGLE,
+                        trailing = {
+                            Text(
+                                est.suggestedPrice.formatPlain(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                        },
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrintEstimatorCalculatorCard(
-    onSaveEstimate: (PrintEstimateInput, app.mintara.domain.printestimator.PrintEstimateResult) -> Unit,
+    onSaveEstimate: (PrintEstimateInput, PrintEstimateResult) -> Unit,
 ) {
+    val currencies = listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP)
     var title by remember { mutableStateOf("Custom Print") }
     var currency by remember { mutableStateOf(CurrencyCode.USD) }
     var spoolPriceStr by remember { mutableStateOf("24.00") }
@@ -174,53 +179,97 @@ private fun PrintEstimatorCalculatorCard(
         input to PrintCostCalculator.calculate(input)
     }.getOrNull()
 
-    MintaraCard {
-        Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Project title") })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
-                    FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
-                }
-            }
-            OutlinedTextField(
-                value = spoolPriceStr,
-                onValueChange = { spoolPriceStr = it },
-                label = { Text("1kg Spool Price (${currency.code})") },
-            )
-            OutlinedTextField(value = gramsStr, onValueChange = { gramsStr = it }, label = { Text("Estimated Grams") })
-            OutlinedTextField(value = minutesStr, onValueChange = { minutesStr = it }, label = { Text("Duration (minutes)") })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FailureModel.entries.forEach { fm ->
-                    FilterChip(selected = failureModel == fm, onClick = { failureModel = fm }, label = { Text(fm.label) })
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PricingMode.entries.forEach { pm ->
-                    FilterChip(selected = pricingMode == pm, onClick = { pricingMode = pm }, label = { Text(pm.label) })
-                }
-            }
-            computed?.let { (input, res) ->
-                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                MintaraStatusBadge(label = "Suggested: ${res.suggestedSellingPrice.formatPlain()}", tone = StatusTone.POSITIVE)
-                Text(
-                    "Filament: ${res.filamentCost.formatPlain()} • Power: ${res.electricityCost.formatPlain()} • " +
-                        "Wear: ${res.printerWearCost.formatPlain()} • Failure: ${res.failureAllowance.formatPlain()}",
-                    style = MaterialTheme.typography.bodyMedium,
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        computed?.let { (_, res) -> PrintEstimateHeroRow(res) }
+        MintaraCard {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                MintaraExpressiveSegmentedBar(
+                    options = currencies.map { it.code },
+                    selectedIndex = currencies.indexOf(currency),
+                    onSelect = { idx -> currency = currencies[idx] },
                 )
-                Text(
-                    "Total Cost: ${res.totalEstimatedCost.formatPlain()} • Profit: ${res.expectedProfit.formatPlain()}",
-                    style = MaterialTheme.typography.titleMedium,
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Project title") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    res.assumptionsExplanation,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = spoolPriceStr,
+                        onValueChange = { spoolPriceStr = it },
+                        label = { Text("1kg Spool (${currency.code})") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = gramsStr,
+                        onValueChange = { gramsStr = it },
+                        label = { Text("Grams") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = minutesStr,
+                    onValueChange = { minutesStr = it },
+                    label = { Text("Duration (minutes)") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
-                    onClick = { onSaveEstimate(input, res) },
-                    modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-                ) { Text("Save Estimate") }
+                MintaraExpressiveSegmentedBar(
+                    options = listOf("Waste %", "Failure Prob"),
+                    selectedIndex = FailureModel.entries.indexOf(failureModel),
+                    onSelect = { idx -> failureModel = FailureModel.entries[idx] },
+                )
+                MintaraExpressiveSegmentedBar(
+                    options = listOf("Markup %", "Margin %"),
+                    selectedIndex = PricingMode.entries.indexOf(pricingMode),
+                    onSelect = { idx -> pricingMode = PricingMode.entries[idx] },
+                )
+                computed?.let { (_, res) ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Filament ${res.filamentCost.formatPlain()} • Power ${res.electricityCost.formatPlain()} • " +
+                            "Wear ${res.printerWearCost.formatPlain()} • Failure ${res.failureAllowance.formatPlain()}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        res.assumptionsExplanation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
+        computed?.let { (input, res) ->
+            MintaraExpressiveCtaButton(
+                label = "Save Print Estimate",
+                icon = Icons.Outlined.Save,
+                onClick = { onSaveEstimate(input, res) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrintEstimateHeroRow(res: PrintEstimateResult) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MintaraBentoTile(
+            valueText = res.suggestedSellingPrice.formatPlain(),
+            label = "Suggested Price",
+            subtitle = "Cost: ${res.totalEstimatedCost.formatPlain()}",
+            containerColor = Color(0xFF235205),
+            contentColor = Color(0xFFD9F7A3),
+            minHeight = 144.dp,
+            modifier = Modifier.weight(1f),
+        )
+        MintaraScallopBadge(
+            primaryText = "${res.profitMarginBps / 100}%",
+            secondaryText = "Margin",
+            size = 140.dp,
+            lobes = 12,
+        )
     }
 }

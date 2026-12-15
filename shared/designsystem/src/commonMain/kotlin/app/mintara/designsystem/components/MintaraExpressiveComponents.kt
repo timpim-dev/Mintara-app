@@ -1,5 +1,6 @@
 package app.mintara.designsystem.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -12,6 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.mintara.designsystem.theme.LocalReducedMotion
@@ -49,18 +55,18 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Signature Material 3 Expressive scalloped organic badge (inspired by Minus & PixelPlayer).
- * Gently rotates when motion is enabled; freezes cleanly when Reduced Motion is active.
+ * Multi-branch Material 3 Expressive scalloped organic badge (default 12 branches).
+ * Smoothly rotates when motion is enabled; freezes cleanly when Reduced Motion is active.
  */
 @Composable
 fun MintaraScallopBadge(
     primaryText: String,
     secondaryText: String,
     modifier: Modifier = Modifier,
-    size: Dp = 112.dp,
+    size: Dp = 136.dp,
     strokeColor: Color = MaterialTheme.colorScheme.primary,
     fillColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    lobes: Int = 8,
+    lobes: Int = 12,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val rotation = if (reducedMotion) {
@@ -71,7 +77,7 @@ fun MintaraScallopBadge(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 28_000, easing = LinearEasing),
+                animation = tween(durationMillis = 32_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "scallop_angle",
@@ -86,10 +92,10 @@ fun MintaraScallopBadge(
         Canvas(modifier = Modifier.size(size)) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
-            val baseR = (minOf(cx, cy) - 6.dp.toPx()) * 0.90f
-            val amp = baseR * 0.085f
+            val baseR = (minOf(cx, cy) - 5.dp.toPx()) * 0.88f
+            val amp = baseR * 0.115f
             val path = Path()
-            val steps = 120
+            val steps = 180
             for (i in 0..steps) {
                 val theta = (2.0 * PI * i) / steps
                 val r = baseR + amp * cos(lobes * theta).toFloat()
@@ -106,20 +112,22 @@ fun MintaraScallopBadge(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = primaryText,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
             )
             Text(
                 text = secondaryText,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }
 }
 
 /**
- * Bold, space-filling color-blocked bento metric tile (deep cobalt, warm rust, olive, or cream).
+ * Full-width, space-filling color-blocked bento metric tile with spring press bounce.
  */
 @Composable
 fun MintaraBentoTile(
@@ -129,35 +137,68 @@ fun MintaraBentoTile(
     contentColor: Color,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    minHeight: Dp = 134.dp,
     onClick: (() -> Unit)? = null,
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion && onClick != null) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "bento_scale",
+    )
+
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(26.dp),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(28.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        shape = RoundedCornerShape(28.dp),
         color = containerColor,
         contentColor = contentColor,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 112.dp)
-                .padding(MintaraSpacing.lg),
+                .defaultMinSize(minHeight = minHeight)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(MintaraSpacing.sm))
             Column {
-                Text(text = label, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
-                        color = contentColor.copy(alpha = 0.80f),
+                        color = contentColor.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -166,7 +207,126 @@ fun MintaraBentoTile(
 }
 
 /**
- * Expressive animated pill-bar chart with spring bounce (inspired by PixelPlayer stats).
+ * Full-width Expressive pill segmented control (replaces scattered FilterChips).
+ */
+@Composable
+fun MintaraExpressiveSegmentedBar(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(percent = 50),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    animationSpec = if (reducedMotion) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "seg_bg_$idx",
+                )
+                val fg = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 46.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(bg)
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-width, tall 56dp expressive pill CTA button with tactile spring scale.
+ */
+@Composable
+fun MintaraExpressiveCtaButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion && enabled) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "cta_scale",
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(percent = 50),
+        color = if (enabled) containerColor else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Space-filling animated pill-bar chart spanning the full card width,
+ * with a mini 12-branch scalloped star inside the tallest active bar.
  */
 @Composable
 fun MintaraExpressiveBarChart(
@@ -174,16 +334,19 @@ fun MintaraExpressiveBarChart(
     fractions: List<Float>,
     modifier: Modifier = Modifier,
     barColor: Color = MaterialTheme.colorScheme.primary,
+    peakMarkerColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val maxHeight = 96.dp
+    val maxHeight = 120.dp
+    val peakIndex = fractions.indices.maxByOrNull { fractions[it] } ?: -1
+
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = MintaraSpacing.sm),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.fillMaxWidth().padding(top = MintaraSpacing.md),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         labels.indices.forEach { idx ->
-            val raw = fractions.getOrElse(idx) { 0f }.coerceIn(0.08f, 1f)
+            val raw = fractions.getOrElse(idx) { 0f }.coerceIn(0.10f, 1f)
             val animated by animateFloatAsState(
                 targetValue = raw,
                 animationSpec = if (reducedMotion) {
@@ -193,22 +356,45 @@ fun MintaraExpressiveBarChart(
                 },
                 label = "bar_$idx",
             )
+            val isPeak = idx == peakIndex && raw > 0.25f
             Column(
+                modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 Box(
                     modifier = Modifier
-                        .width(34.dp)
+                        .fillMaxWidth()
                         .height(maxHeight * animated)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(if (raw > 0.12f) barColor else barColor.copy(alpha = 0.25f)),
-                )
+                        .background(if (isPeak) barColor else barColor.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    if (isPeak) {
+                        Canvas(modifier = Modifier.padding(top = 6.dp).size(18.dp)) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val rBase = size.minDimension * 0.42f
+                            val amp = rBase * 0.16f
+                            val p = Path()
+                            for (s in 0..90) {
+                                val t = (2.0 * PI * s) / 90
+                                val r = rBase + amp * cos(12 * t).toFloat()
+                                val x = cx + r * cos(t).toFloat()
+                                val y = cy + r * sin(t).toFloat()
+                                if (s == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                            }
+                            p.close()
+                            drawPath(p, color = peakMarkerColor)
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = labels[idx],
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }
@@ -230,10 +416,10 @@ fun MintaraGroupedCardRow(
     onClick: (() -> Unit)? = null,
 ) {
     val shape = when (position) {
-        GroupPosition.SINGLE -> RoundedCornerShape(24.dp)
-        GroupPosition.TOP -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+        GroupPosition.SINGLE -> RoundedCornerShape(26.dp)
+        GroupPosition.TOP -> RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
         GroupPosition.MIDDLE -> RoundedCornerShape(6.dp)
-        GroupPosition.BOTTOM -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+        GroupPosition.BOTTOM -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
     }
     Surface(
         modifier = Modifier
@@ -247,13 +433,13 @@ fun MintaraGroupedCardRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 68.dp)
+                .defaultMinSize(minHeight = 72.dp)
                 .padding(horizontal = MintaraSpacing.lg, vertical = MintaraSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
@@ -262,12 +448,15 @@ fun MintaraGroupedCardRow(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
             Spacer(modifier = Modifier.width(MintaraSpacing.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,

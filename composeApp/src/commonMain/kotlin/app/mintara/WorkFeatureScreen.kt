@@ -7,18 +7,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,19 +33,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
 import app.mintara.core.time.MintaraClock
+import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
-import app.mintara.designsystem.components.MintaraSectionHeader
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraStatusBadge
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.commissions.Commission
 import app.mintara.domain.commissions.CommissionAccountingEngine
+import app.mintara.domain.commissions.CommissionPayment
 import app.mintara.domain.commissions.CommissionPaymentKind
 import app.mintara.domain.commissions.CommissionStatus
 import app.mintara.domain.commissions.CommissionType
@@ -64,7 +70,6 @@ private enum class CommissionFilter(val label: String) {
     UNPAID("Unpaid"),
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkFeatureScreen(
     workspaceId: String,
@@ -84,21 +89,22 @@ fun WorkFeatureScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(MintaraSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(MintaraSpacing.md),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            MintaraSectionHeader(
-                title = "Work & Owed",
-                subtitle = "Client commissions, deposits, repayments, and transparent schedules",
+            Text(
+                text = "Work",
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                WorkTab.entries.forEach { tab ->
-                    FilterChip(selected = workTab == tab, onClick = { workTab = tab }, label = { Text(tab.label) })
-                }
-            }
+            MintaraExpressiveSegmentedBar(
+                options = WorkTab.entries.map { it.label },
+                selectedIndex = WorkTab.entries.indexOf(workTab),
+                onSelect = { idx -> workTab = WorkTab.entries[idx] },
+            )
         }
         if (workTab == WorkTab.OWED) {
             owedTabItems(
@@ -142,17 +148,16 @@ fun WorkFeatureScreen(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.commissionsTabItems(
+private fun LazyListScope.commissionsTabItems(
     commissions: List<Commission>,
-    payments: List<app.mintara.domain.commissions.CommissionPayment>,
+    payments: List<CommissionPayment>,
     filter: CommissionFilter,
     onFilterChange: (CommissionFilter) -> Unit,
     onAddCommission: () -> Unit,
     onRecordPayment: (Commission) -> Unit,
     onAdvanceStatus: (String, CommissionStatus) -> Unit,
 ) {
-    val revenueByCurrency = CommissionAccountingEngine.summarizeRevenueByCurrency(commissions, payments)
+    val revenue = CommissionAccountingEngine.summarizeRevenueByCurrency(commissions, payments).values.firstOrNull()
     val visible = when (filter) {
         CommissionFilter.ALL -> commissions
         CommissionFilter.UNPAID -> commissions.filter {
@@ -160,42 +165,40 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commissionsTabItems(
                 it.status != CommissionStatus.CANCELLED
         }
     }
-    if (revenueByCurrency.isNotEmpty()) {
-        item {
-            MintaraCard(emphasized = true) {
-                Text("Commission Revenue", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                revenueByCurrency.values.forEach { rev ->
-                    Text(
-                        "Collected: ${rev.collectedNetRevenue.formatPlain()} • Due: ${rev.outstandingBalance.formatPlain()}",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
+    item {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MintaraBentoTile(
+                valueText = revenue?.collectedNetRevenue?.formatPlain() ?: "0.00",
+                label = "Collected",
+                subtitle = "${revenue?.activeCommissionCount ?: 0} active",
+                containerColor = Color(0xFF235205),
+                contentColor = Color(0xFFD9F7A3),
+                minHeight = 132.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MintaraBentoTile(
+                valueText = revenue?.outstandingBalance?.formatPlain() ?: "0.00",
+                label = "Outstanding",
+                subtitle = "Remaining due",
+                containerColor = Color(0xFF8B3100),
+                contentColor = Color(0xFFFFEDE4),
+                minHeight = 132.dp,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
     item {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-        ) {
-            CommissionFilter.entries.forEach { f ->
-                FilterChip(selected = filter == f, onClick = { onFilterChange(f) }, label = { Text(f.label) })
-            }
-            Button(
-                onClick = onAddCommission,
-                modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Text("  New Commission")
-            }
-        }
+        MintaraExpressiveSegmentedBar(
+            options = CommissionFilter.entries.map { it.label },
+            selectedIndex = CommissionFilter.entries.indexOf(filter),
+            onSelect = { idx -> onFilterChange(CommissionFilter.entries[idx]) },
+        )
     }
     if (visible.isEmpty()) {
         item {
             MintaraEmptyState(
                 title = "No commissions yet",
-                description = "Create a commission for art, 3D printing, design, writing, or repair work.",
+                description = "Track art, 3D printing, design, writing, or repair commissions with deposits & refunds.",
             )
         }
     } else {
@@ -207,6 +210,112 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commissionsTabItems(
                 onAdvanceStatus = { next -> onAdvanceStatus(comm.id, next) },
             )
         }
+    }
+    item {
+        MintaraExpressiveCtaButton(
+            label = "New Commission",
+            icon = Icons.Outlined.Add,
+            onClick = onAddCommission,
+        )
+    }
+}
+
+@Composable
+private fun CommissionCard(
+    commission: Commission,
+    payments: List<CommissionPayment>,
+    onRecordPayment: () -> Unit,
+    onAdvanceStatus: (CommissionStatus) -> Unit,
+) {
+    val bal = CommissionAccountingEngine.calculateBalance(commission, payments)
+    val tone = when {
+        bal.isFullyPaid -> StatusTone.POSITIVE
+        commission.status == CommissionStatus.CANCELLED -> StatusTone.NEUTRAL
+        else -> StatusTone.WARNING
+    }
+    MintaraCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(commission.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Text(
+                    "${commission.clientName} • ${commission.type.label}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MintaraStatusBadge(label = commission.status.label, tone = tone)
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            "Paid: ${bal.netPaid.formatPlain()} / ${commission.effectivePrice.formatPlain()} " +
+                "(Due: ${bal.remainingBalance.formatPlain()})",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+            OutlinedButton(onClick = onRecordPayment) { Text("Record Payment") }
+            nextCommissionStatus(commission.status)?.let { next ->
+                Button(onClick = { onAdvanceStatus(next) }) { Text("Mark ${next.label}") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkDialogsHost(
+    workspaceId: String,
+    deps: MintaraDependencies,
+    showAddDialog: Boolean,
+    payTarget: Commission?,
+    onDismissAdd: () -> Unit,
+    onDismissPay: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    if (showAddDialog) {
+        AddCommissionDialog(
+            onDismiss = onDismissAdd,
+            onSave = { client, title, type, price ->
+                scope.launch {
+                    deps.commissionRepository.createCommission(
+                        Commission(
+                            id = IdGenerator.newUuid(),
+                            workspaceId = workspaceId,
+                            clientName = client,
+                            title = title,
+                            type = type,
+                            status = CommissionStatus.QUOTED,
+                            quotedPrice = price,
+                        ),
+                        nowUtc = MintaraClock.nowEpochMillis(),
+                    )
+                    onDismissAdd()
+                }
+            },
+        )
+    }
+    payTarget?.let { target ->
+        RecordCommissionPaymentDialog(
+            commission = target,
+            onDismiss = onDismissPay,
+            onSave = { kind, amount ->
+                scope.launch {
+                    deps.commissionRepository.recordPayment(
+                        workspaceId = workspaceId,
+                        commissionId = target.id,
+                        kind = kind,
+                        amount = amount,
+                        reconcileAccountId = null,
+                        notes = null,
+                        nowUtc = MintaraClock.nowEpochMillis(),
+                    )
+                    onDismissPay()
+                }
+            },
+        )
     }
 }
 
@@ -258,106 +367,6 @@ private fun DebtDialogsHost(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun WorkDialogsHost(
-    workspaceId: String,
-    deps: MintaraDependencies,
-    showAddDialog: Boolean,
-    payTarget: Commission?,
-    onDismissAdd: () -> Unit,
-    onDismissPay: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    if (showAddDialog) {
-        AddCommissionDialog(
-            onDismiss = onDismissAdd,
-            onSave = { client, title, type, price ->
-                scope.launch {
-                    deps.commissionRepository.createCommission(
-                        Commission(
-                            id = IdGenerator.newUuid(),
-                            workspaceId = workspaceId,
-                            clientName = client,
-                            title = title,
-                            type = type,
-                            status = CommissionStatus.QUOTED,
-                            quotedPrice = price,
-                        ),
-                        nowUtc = MintaraClock.nowEpochMillis(),
-                    )
-                    onDismissAdd()
-                }
-            },
-        )
-    }
-
-    payTarget?.let { target ->
-        RecordCommissionPaymentDialog(
-            commission = target,
-            onDismiss = onDismissPay,
-            onSave = { kind, amount ->
-                scope.launch {
-                    deps.commissionRepository.recordPayment(
-                        workspaceId = workspaceId,
-                        commissionId = target.id,
-                        kind = kind,
-                        amount = amount,
-                        reconcileAccountId = null,
-                        notes = null,
-                        nowUtc = MintaraClock.nowEpochMillis(),
-                    )
-                    onDismissPay()
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun CommissionCard(
-    commission: Commission,
-    payments: List<app.mintara.domain.commissions.CommissionPayment>,
-    onRecordPayment: () -> Unit,
-    onAdvanceStatus: (CommissionStatus) -> Unit,
-) {
-    val bal = CommissionAccountingEngine.calculateBalance(commission, payments)
-    val tone = when {
-        bal.isFullyPaid -> StatusTone.POSITIVE
-        commission.status == CommissionStatus.CANCELLED -> StatusTone.NEUTRAL
-        else -> StatusTone.WARNING
-    }
-    MintaraCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(commission.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${commission.clientName} • ${commission.type.label}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            MintaraStatusBadge(label = commission.status.label, tone = tone)
-        }
-        Spacer(modifier = Modifier.height(MintaraSpacing.sm))
-        Text(
-            "Paid: ${bal.netPaid.formatPlain()} / ${commission.effectivePrice.formatPlain()} " +
-                "(Remaining: ${bal.remainingBalance.formatPlain()})",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(modifier = Modifier.height(MintaraSpacing.sm))
-        Row(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-            OutlinedButton(onClick = onRecordPayment) { Text("Record Payment") }
-            nextCommissionStatus(commission.status)?.let { next ->
-                Button(onClick = { onAdvanceStatus(next) }) { Text("Mark ${next.label}") }
-            }
-        }
     }
 }
 
