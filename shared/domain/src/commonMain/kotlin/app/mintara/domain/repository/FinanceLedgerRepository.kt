@@ -42,6 +42,17 @@ interface FinanceLedgerRepository {
 
     suspend fun archiveAccount(workspaceId: String, accountId: String, archived: Boolean, nowUtc: Long)
 
+    suspend fun updateAccount(
+        workspaceId: String,
+        accountId: String,
+        name: String,
+        type: AccountType,
+        openingBalance: Money,
+        nowUtc: Long,
+    )
+
+    suspend fun deleteAccount(workspaceId: String, accountId: String, nowUtc: Long)
+
     suspend fun recordTransaction(request: NewTransactionRequest): LedgerTransaction
 
     suspend fun deleteTransaction(workspaceId: String, transactionId: String, nowUtc: Long)

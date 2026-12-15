@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
@@ -44,6 +45,9 @@ import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraSectionHeader
 import app.mintara.designsystem.theme.MintaraSpacing
+import app.mintara.domain.debts.DebtRecord
+import app.mintara.domain.debts.RepaymentEntry
+import app.mintara.domain.debts.RepaymentKind
 import app.mintara.domain.printestimator.FailureModel
 import app.mintara.domain.printestimator.PricingMode
 import app.mintara.domain.printestimator.PrintCostCalculator
@@ -55,6 +59,7 @@ import kotlinx.coroutines.launch
 private enum class ToolsTab(val label: String) {
     PRINT_ESTIMATOR("3D Print"),
     TRADE_EVALUATOR("Trade"),
+    OWED_INTEREST("Owed & %"),
 }
 
 @Composable
@@ -64,7 +69,13 @@ fun ToolsFeatureScreen(
 ) {
     val savedEstimates by deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList())
     val savedTrades by deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList())
+    val debts by deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList())
+    val repayments by deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList())
+    val schedules by deps.debtRepository.observeSchedules(workspaceId).collectAsState(initial = emptyMap())
     var selectedTab by remember { mutableStateOf(ToolsTab.PRINT_ESTIMATOR) }
+    var elapsedPeriodsPreview by remember { mutableStateOf(1) }
+    var showAddDebt by remember { mutableStateOf(false) }
+    var repayTarget by remember { mutableStateOf<DebtRecord?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -86,8 +97,17 @@ fun ToolsFeatureScreen(
                 onSelect = { idx -> selectedTab = ToolsTab.entries[idx] },
             )
         }
-        if (selectedTab == ToolsTab.TRADE_EVALUATOR) {
-            tradeEvaluatorTabItems(
+        when (selectedTab) {
+            ToolsTab.OWED_INTEREST -> owedTabItems(
+                debts = debts,
+                repayments = repayments,
+                schedules = schedules,
+                elapsedPeriodsPreview = elapsedPeriodsPreview,
+                onPeriodsChange = { elapsedPeriodsPreview = it },
+                onAddDebt = { showAddDebt = true },
+                onRecordRepayment = { repayTarget = it },
+            )
+            ToolsTab.TRADE_EVALUATOR -> tradeEvaluatorTabItems(
                 workspaceId = workspaceId,
                 savedTrades = savedTrades,
                 onSaveTrade = { eval, items ->
@@ -96,54 +116,137 @@ fun ToolsFeatureScreen(
                     }
                 },
             )
-        } else {
-            item {
-                PrintEstimatorCalculatorCard(
-                    onSaveEstimate = { input, result ->
-                        scope.launch {
-                            deps.printEstimatorRepository.saveEstimate(
-                                SavedPrintEstimate(
-                                    id = IdGenerator.newUuid(),
-                                    workspaceId = workspaceId,
-                                    title = input.title.ifBlank { "Untitled Print" },
-                                    currency = input.currency,
-                                    estimatedGrams = input.estimatedGrams,
-                                    wasteGrams = input.wasteGrams,
-                                    printDurationMinutes = input.printDurationMinutes,
-                                    failureModel = input.failureModel,
-                                    failureRateBps = input.failureRateBps,
-                                    pricingMode = input.pricingMode,
-                                    targetRateBps = input.targetRateBps,
-                                    totalCost = result.totalEstimatedCost,
-                                    suggestedPrice = result.suggestedSellingPrice,
-                                    expectedProfit = result.expectedProfit,
-                                    profitMarginBps = result.profitMarginBps,
-                                    assumptionsText = result.assumptionsExplanation,
-                                ),
-                                nowUtc = MintaraClock.nowEpochMillis(),
-                            )
-                        }
-                    },
-                )
-            }
-            if (savedEstimates.isNotEmpty()) {
-                item { MintaraSectionHeader(title = "Saved Estimates") }
-                items(savedEstimates, key = { it.id }) { est ->
-                    MintaraGroupedCardRow(
-                        icon = Icons.Outlined.BookmarkAdded,
-                        title = est.title,
-                        subtitle = "Cost: ${est.totalCost.formatPlain()} • Margin: ${est.profitMarginBps / 100}%",
-                        position = GroupPosition.SINGLE,
-                        trailing = {
-                            Text(
-                                est.suggestedPrice.formatPlain(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        },
-                    )
-                }
-            }
+            ToolsTab.PRINT_ESTIMATOR -> printEstimatorTabItems(
+                workspaceId = workspaceId,
+                savedEstimates = savedEstimates,
+                onSaveEstimate = { est ->
+                    scope.launch {
+                        deps.printEstimatorRepository.saveEstimate(est, nowUtc = MintaraClock.nowEpochMillis())
+                    }
+                },
+            )
         }
+    }
+
+    ToolsDebtDialogsHost(
+        workspaceId = workspaceId,
+        deps = deps,
+        showAddDebt = showAddDebt,
+        repayTarget = repayTarget,
+        onDismissAdd = { showAddDebt = false },
+        onDismissRepay = { repayTarget = null },
+    )
+}
+
+private fun LazyListScope.printEstimatorTabItems(
+    workspaceId: String,
+    savedEstimates: List<SavedPrintEstimate>,
+    onSaveEstimate: (SavedPrintEstimate) -> Unit,
+) {
+    item {
+        PrintEstimatorCalculatorCard(
+            onSaveEstimate = { input, result ->
+                onSaveEstimate(
+                    SavedPrintEstimate(
+                        id = IdGenerator.newUuid(),
+                        workspaceId = workspaceId,
+                        title = input.title.ifBlank { "Untitled Print" },
+                        currency = input.currency,
+                        estimatedGrams = input.estimatedGrams,
+                        wasteGrams = input.wasteGrams,
+                        printDurationMinutes = input.printDurationMinutes,
+                        failureModel = input.failureModel,
+                        failureRateBps = input.failureRateBps,
+                        pricingMode = input.pricingMode,
+                        targetRateBps = input.targetRateBps,
+                        totalCost = result.totalEstimatedCost,
+                        suggestedPrice = result.suggestedSellingPrice,
+                        expectedProfit = result.expectedProfit,
+                        profitMarginBps = result.profitMarginBps,
+                        assumptionsText = result.assumptionsExplanation,
+                    ),
+                )
+            },
+        )
+    }
+    if (savedEstimates.isNotEmpty()) {
+        item { MintaraSectionHeader(title = "Saved Estimates") }
+        items(savedEstimates, key = { it.id }) { est ->
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.BookmarkAdded,
+                title = est.title,
+                subtitle = "Cost: ${est.totalCost.formatPlain()} • Margin: ${est.profitMarginBps / 100}%",
+                position = GroupPosition.SINGLE,
+                trailing = {
+                    Text(
+                        est.suggestedPrice.formatPlain(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolsDebtDialogsHost(
+    workspaceId: String,
+    deps: MintaraDependencies,
+    showAddDebt: Boolean,
+    repayTarget: DebtRecord?,
+    onDismissAdd: () -> Unit,
+    onDismissRepay: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    if (showAddDebt) {
+        AddDebtDialog(
+            onDismiss = onDismissAdd,
+            onSave = { name, dir, cat, principal, schedule ->
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    val debt = deps.debtRepository.createDebt(
+                        DebtRecord(IdGenerator.newUuid(), workspaceId, name, dir, cat, principal),
+                        nowUtc = now,
+                    )
+                    if (schedule != null) {
+                        deps.debtRepository.saveAdjustmentSchedule(
+                            workspaceId = workspaceId,
+                            debtId = debt.id,
+                            schedule = schedule,
+                            intervalUnit = "MONTHLY",
+                            startDateIso = "2026-12-15",
+                            nowUtc = now,
+                        )
+                    }
+                    onDismissAdd()
+                }
+            },
+        )
+    }
+    repayTarget?.let { target ->
+        RecordRepaymentDialog(
+            debt = target,
+            onDismiss = onDismissRepay,
+            onSave = { amount ->
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    deps.debtRepository.recordRepayment(
+                        RepaymentEntry(
+                            id = IdGenerator.newUuid(),
+                            workspaceId = workspaceId,
+                            debtId = target.id,
+                            kind = RepaymentKind.REPAYMENT,
+                            principalAllocated = amount,
+                            adjustmentAllocated = Money.zero(amount.currency),
+                            feeAllocated = Money.zero(amount.currency),
+                            occurredAtUtc = now,
+                        ),
+                        nowUtc = now,
+                    )
+                    onDismissRepay()
+                }
+            },
+        )
     }
 }
 

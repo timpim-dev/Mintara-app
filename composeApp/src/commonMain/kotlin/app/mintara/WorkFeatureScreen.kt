@@ -16,9 +16,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,18 +59,16 @@ import app.mintara.domain.commissions.CommissionPayment
 import app.mintara.domain.commissions.CommissionPaymentKind
 import app.mintara.domain.commissions.CommissionStatus
 import app.mintara.domain.commissions.CommissionType
-import app.mintara.domain.debts.DebtRecord
-import app.mintara.domain.debts.RepaymentEntry
-import app.mintara.domain.debts.RepaymentKind
 import kotlinx.coroutines.launch
 
 private enum class WorkTab(val label: String) {
     COMMISSIONS("Commissions"),
-    OWED("Money Owed"),
+    LINKS("Request Links"),
 }
 
 private enum class CommissionFilter(val label: String) {
     ALL("All"),
+    PENDING("Pending"),
     UNPAID("Unpaid"),
 }
 
@@ -77,14 +79,16 @@ fun WorkFeatureScreen(
 ) {
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
     val payments by deps.commissionRepository.observePayments(workspaceId).collectAsState(initial = emptyList())
-    val debts by deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList())
-    val repayments by deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList())
+    val links by deps.commissionRepository.observeLinks(workspaceId).collectAsState(initial = emptyList())
+    val backendConn by deps.backendRepository.observeConnection().collectAsState(initial = null)
+
     var workTab by remember { mutableStateOf(WorkTab.COMMISSIONS) }
     var filter by remember { mutableStateOf(CommissionFilter.ALL) }
     var showAddCommission by remember { mutableStateOf(false) }
+    var showCreateLink by remember { mutableStateOf(false) }
     var payTarget by remember { mutableStateOf<Commission?>(null) }
-    var showAddDebt by remember { mutableStateOf(false) }
-    var repayTarget by remember { mutableStateOf<DebtRecord?>(null) }
+    var manageTarget by remember { mutableStateOf<Commission?>(null) }
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -106,12 +110,15 @@ fun WorkFeatureScreen(
                 onSelect = { idx -> workTab = WorkTab.entries[idx] },
             )
         }
-        if (workTab == WorkTab.OWED) {
-            owedTabItems(
-                debts = debts,
-                repayments = repayments,
-                onAddDebt = { showAddDebt = true },
-                onRecordRepayment = { repayTarget = it },
+        if (workTab == WorkTab.LINKS) {
+            commissionLinksTabItems(
+                links = links,
+                backendBaseUrl = backendConn?.baseUrl,
+                onCreateLink = { showCreateLink = true },
+                onCopyLink = { url -> clipboard.setText(AnnotatedString(url)) },
+                onRevokeLink = { linkId ->
+                    scope.launch { deps.commissionRepository.revokeLink(workspaceId, linkId) }
+                },
             )
         } else {
             commissionsTabItems(
@@ -121,9 +128,10 @@ fun WorkFeatureScreen(
                 onFilterChange = { filter = it },
                 onAddCommission = { showAddCommission = true },
                 onRecordPayment = { payTarget = it },
-                onAdvanceStatus = { commId, next ->
+                onManageAndChat = { manageTarget = it },
+                onSetStatus = { commId, status ->
                     scope.launch {
-                        deps.commissionRepository.transitionStatus(workspaceId, commId, next, MintaraClock.nowEpochMillis())
+                        deps.commissionRepository.setStatusDirect(workspaceId, commId, status, MintaraClock.nowEpochMillis())
                     }
                 },
             )
@@ -133,18 +141,16 @@ fun WorkFeatureScreen(
     WorkDialogsHost(
         workspaceId = workspaceId,
         deps = deps,
-        showAddDialog = showAddCommission,
-        payTarget = payTarget,
-        onDismissAdd = { showAddCommission = false },
-        onDismissPay = { payTarget = null },
-    )
-    DebtDialogsHost(
-        workspaceId = workspaceId,
-        deps = deps,
-        showAddDebt = showAddDebt,
-        repayTarget = repayTarget,
-        onDismissAdd = { showAddDebt = false },
-        onDismissRepay = { repayTarget = null },
+        state = WorkDialogState(
+            showAddDialog = showAddCommission,
+            showCreateLink = showCreateLink,
+            payTarget = payTarget,
+            manageTarget = manageTarget?.let { target -> commissions.firstOrNull { it.id == target.id } ?: target },
+            onDismissAdd = { showAddCommission = false },
+            onDismissLink = { showCreateLink = false },
+            onDismissPay = { payTarget = null },
+            onDismissManage = { manageTarget = null },
+        ),
     )
 }
 
@@ -155,11 +161,20 @@ private fun LazyListScope.commissionsTabItems(
     onFilterChange: (CommissionFilter) -> Unit,
     onAddCommission: () -> Unit,
     onRecordPayment: (Commission) -> Unit,
-    onAdvanceStatus: (String, CommissionStatus) -> Unit,
+    onManageAndChat: (Commission) -> Unit,
+    onSetStatus: (String, CommissionStatus) -> Unit,
 ) {
     val revenue = CommissionAccountingEngine.summarizeRevenueByCurrency(commissions, payments).values.firstOrNull()
     val visible = when (filter) {
         CommissionFilter.ALL -> commissions
+        CommissionFilter.PENDING -> commissions.filter {
+            it.status in setOf(
+                CommissionStatus.INQUIRY,
+                CommissionStatus.REQUESTED,
+                CommissionStatus.QUOTED,
+                CommissionStatus.AWAITING_APPROVAL,
+            )
+        }
         CommissionFilter.UNPAID -> commissions.filter {
             !CommissionAccountingEngine.calculateBalance(it, payments).isFullyPaid &&
                 it.status != CommissionStatus.CANCELLED
@@ -197,8 +212,8 @@ private fun LazyListScope.commissionsTabItems(
     if (visible.isEmpty()) {
         item {
             MintaraEmptyState(
-                title = "No commissions yet",
-                description = "Track art, 3D printing, design, writing, or repair commissions with deposits & refunds.",
+                title = "No commissions in this view",
+                description = "Create a commission or open a Request Link so people can commission you.",
             )
         }
     } else {
@@ -207,7 +222,9 @@ private fun LazyListScope.commissionsTabItems(
                 commission = comm,
                 payments = payments,
                 onRecordPayment = { onRecordPayment(comm) },
-                onAdvanceStatus = { next -> onAdvanceStatus(comm.id, next) },
+                onManageAndChat = { onManageAndChat(comm) },
+                onQuickApprove = { onSetStatus(comm.id, CommissionStatus.ACCEPTED) },
+                onQuickDeny = { onSetStatus(comm.id, CommissionStatus.CANCELLED) },
             )
         }
     }
@@ -220,17 +237,20 @@ private fun LazyListScope.commissionsTabItems(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommissionCard(
     commission: Commission,
     payments: List<CommissionPayment>,
     onRecordPayment: () -> Unit,
-    onAdvanceStatus: (CommissionStatus) -> Unit,
+    onManageAndChat: () -> Unit,
+    onQuickApprove: () -> Unit,
+    onQuickDeny: () -> Unit,
 ) {
     val bal = CommissionAccountingEngine.calculateBalance(commission, payments)
     val tone = when {
-        bal.isFullyPaid -> StatusTone.POSITIVE
-        commission.status == CommissionStatus.CANCELLED -> StatusTone.NEUTRAL
+        bal.isFullyPaid || commission.status == CommissionStatus.ACCEPTED -> StatusTone.POSITIVE
+        commission.status == CommissionStatus.CANCELLED -> StatusTone.NEGATIVE
         else -> StatusTone.WARNING
     }
     MintaraCard {
@@ -242,7 +262,10 @@ private fun CommissionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(commission.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                 Text(
-                    "${commission.clientName} • ${commission.type.label}",
+                    buildString {
+                        append("${commission.clientName} • ${commission.type.label}")
+                        commission.clientContact?.let { append(" • $it") }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -256,51 +279,76 @@ private fun CommissionCard(
             style = MaterialTheme.typography.titleMedium,
         )
         Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-            OutlinedButton(onClick = onRecordPayment) { Text("Record Payment") }
-            nextCommissionStatus(commission.status)?.let { next ->
-                Button(onClick = { onAdvanceStatus(next) }) { Text("Mark ${next.label}") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onManageAndChat) {
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
+                Text("  Chat & Status")
+            }
+            OutlinedButton(onClick = onRecordPayment) { Text("Payment") }
+            if (commission.status in setOf(CommissionStatus.INQUIRY, CommissionStatus.REQUESTED, CommissionStatus.QUOTED)) {
+                OutlinedButton(onClick = onQuickApprove) { Text("Approve") }
+                OutlinedButton(onClick = onQuickDeny) { Text("Deny") }
             }
         }
     }
 }
 
+private data class WorkDialogState(
+    val showAddDialog: Boolean,
+    val showCreateLink: Boolean,
+    val payTarget: Commission?,
+    val manageTarget: Commission?,
+    val onDismissAdd: () -> Unit,
+    val onDismissLink: () -> Unit,
+    val onDismissPay: () -> Unit,
+    val onDismissManage: () -> Unit,
+)
+
 @Composable
 private fun WorkDialogsHost(
     workspaceId: String,
     deps: MintaraDependencies,
-    showAddDialog: Boolean,
-    payTarget: Commission?,
-    onDismissAdd: () -> Unit,
-    onDismissPay: () -> Unit,
+    state: WorkDialogState,
 ) {
     val scope = rememberCoroutineScope()
-    if (showAddDialog) {
+    if (state.showAddDialog) {
         AddCommissionDialog(
-            onDismiss = onDismissAdd,
-            onSave = { client, title, type, price ->
+            onDismiss = state.onDismissAdd,
+            onSave = { client, contact, title, type, price ->
                 scope.launch {
                     deps.commissionRepository.createCommission(
                         Commission(
                             id = IdGenerator.newUuid(),
                             workspaceId = workspaceId,
                             clientName = client,
+                            clientContact = contact.ifBlank { null },
                             title = title,
                             type = type,
-                            status = CommissionStatus.QUOTED,
+                            status = CommissionStatus.REQUESTED,
                             quotedPrice = price,
                         ),
                         nowUtc = MintaraClock.nowEpochMillis(),
                     )
-                    onDismissAdd()
+                    state.onDismissAdd()
                 }
             },
         )
     }
-    payTarget?.let { target ->
+    if (state.showCreateLink) {
+        CreateCommissionLinkDialog(
+            onDismiss = state.onDismissLink,
+            onSave = { title, types ->
+                scope.launch {
+                    deps.commissionRepository.createLink(workspaceId, title, types, MintaraClock.nowEpochMillis())
+                    state.onDismissLink()
+                }
+            },
+        )
+    }
+    state.payTarget?.let { target ->
         RecordCommissionPaymentDialog(
             commission = target,
-            onDismiss = onDismissPay,
+            onDismiss = state.onDismissPay,
             onSave = { kind, amount ->
                 scope.launch {
                     deps.commissionRepository.recordPayment(
@@ -312,83 +360,29 @@ private fun WorkDialogsHost(
                         notes = null,
                         nowUtc = MintaraClock.nowEpochMillis(),
                     )
-                    onDismissPay()
+                    state.onDismissPay()
                 }
             },
         )
     }
-}
-
-@Composable
-private fun DebtDialogsHost(
-    workspaceId: String,
-    deps: MintaraDependencies,
-    showAddDebt: Boolean,
-    repayTarget: DebtRecord?,
-    onDismissAdd: () -> Unit,
-    onDismissRepay: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    if (showAddDebt) {
-        AddDebtDialog(
-            onDismiss = onDismissAdd,
-            onSave = { name, dir, cat, principal ->
-                scope.launch {
-                    deps.debtRepository.createDebt(
-                        DebtRecord(IdGenerator.newUuid(), workspaceId, name, dir, cat, principal),
-                        nowUtc = MintaraClock.nowEpochMillis(),
-                    )
-                    onDismissAdd()
-                }
-            },
+    state.manageTarget?.let { target ->
+        CommissionManageAndChatDialog(
+            workspaceId = workspaceId,
+            commission = target,
+            deps = deps,
+            onDismiss = state.onDismissManage,
         )
     }
-    repayTarget?.let { target ->
-        RecordRepaymentDialog(
-            debt = target,
-            onDismiss = onDismissRepay,
-            onSave = { amount ->
-                scope.launch {
-                    val now = MintaraClock.nowEpochMillis()
-                    deps.debtRepository.recordRepayment(
-                        RepaymentEntry(
-                            id = IdGenerator.newUuid(),
-                            workspaceId = workspaceId,
-                            debtId = target.id,
-                            kind = RepaymentKind.REPAYMENT,
-                            principalAllocated = amount,
-                            adjustmentAllocated = Money.zero(amount.currency),
-                            feeAllocated = Money.zero(amount.currency),
-                            occurredAtUtc = now,
-                        ),
-                        nowUtc = now,
-                    )
-                    onDismissRepay()
-                }
-            },
-        )
-    }
-}
-
-private fun nextCommissionStatus(current: CommissionStatus): CommissionStatus? = when (current) {
-    CommissionStatus.INQUIRY -> CommissionStatus.QUOTED
-    CommissionStatus.REQUESTED -> CommissionStatus.QUOTED
-    CommissionStatus.QUOTED -> CommissionStatus.ACCEPTED
-    CommissionStatus.ACCEPTED -> CommissionStatus.IN_PROGRESS
-    CommissionStatus.IN_PROGRESS -> CommissionStatus.COMPLETED
-    CommissionStatus.AWAITING_APPROVAL -> CommissionStatus.COMPLETED
-    CommissionStatus.REVISION -> CommissionStatus.COMPLETED
-    CommissionStatus.COMPLETED -> CommissionStatus.DELIVERED
-    CommissionStatus.DELIVERED, CommissionStatus.CANCELLED -> null
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddCommissionDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, CommissionType, Money) -> Unit,
+    onSave: (String, String, String, CommissionType, Money) -> Unit,
 ) {
     var client by remember { mutableStateOf("") }
+    var contact by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(CommissionType.PRINT_3D) }
     var currency by remember { mutableStateOf(CurrencyCode.USD) }
@@ -401,6 +395,11 @@ private fun AddCommissionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(value = client, onValueChange = { client = it }, label = { Text("Client name") })
+                OutlinedTextField(
+                    value = contact,
+                    onValueChange = { contact = it },
+                    label = { Text("Client contact (email, Discord, @handle)") },
+                )
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Project title") })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CommissionType.entries.forEach { t ->
@@ -422,7 +421,7 @@ private fun AddCommissionDialog(
                     if (client.isBlank() || title.isBlank() || parsed == null) {
                         error = "Enter client, title, and valid price"
                     } else {
-                        onSave(client, title, type, parsed)
+                        onSave(client, contact, title, type, parsed)
                     }
                 },
             ) { Text("Create") }

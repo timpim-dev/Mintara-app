@@ -111,4 +111,37 @@ class FinanceLedgerRepositoryIntegrationTest {
         assertEquals(1, firstImportCount)
         assertEquals(0, secondImportCount)
     }
+
+    @Test
+    fun updateAndDeleteAccountPersistsChangesAndSoftDeletes() = runTest {
+        val db = MintaraDatabase(JvmInMemoryDatabaseDriverFactory().createDriver())
+        val ws = SqlDelightWorkspaceRepository(db).getOrCreateDefaultWorkspace(1000L)
+        val repo = SqlDelightFinanceLedgerRepository(db)
+
+        val account = repo.createAccount(
+            workspaceId = ws.id,
+            name = "Old Checking",
+            type = AccountType.BANK,
+            currency = CurrencyCode.USD,
+            openingBalance = Money.parse("100.00", CurrencyCode.USD),
+            nowUtc = 1000L,
+        )
+
+        repo.updateAccount(
+            workspaceId = ws.id,
+            accountId = account.id,
+            name = "Main Checking",
+            type = AccountType.SAVINGS,
+            openingBalance = Money.parse("250.50", CurrencyCode.USD),
+            nowUtc = 2000L,
+        )
+
+        val updated = repo.observeAccounts(ws.id).first().single()
+        assertEquals("Main Checking", updated.name)
+        assertEquals(AccountType.SAVINGS, updated.type)
+        assertEquals("250.50 USD", updated.openingBalance.formatPlain())
+
+        repo.deleteAccount(ws.id, account.id, nowUtc = 3000L)
+        assertEquals(0, repo.observeAccounts(ws.id).first().size)
+    }
 }

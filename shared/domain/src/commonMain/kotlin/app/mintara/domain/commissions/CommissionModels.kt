@@ -40,6 +40,7 @@ data class Commission(
     val workspaceId: String,
     val clientId: String? = null,
     val clientName: String,
+    val clientContact: String? = null,
     val title: String,
     val description: String? = null,
     val type: CommissionType,
@@ -64,6 +65,27 @@ data class Commission(
 
     val effectivePrice: Money get() = acceptedPrice ?: quotedPrice
 }
+
+@Serializable
+data class CommissionMessage(
+    val id: String,
+    val workspaceId: String,
+    val commissionId: String,
+    val senderRole: String, // "MAKER" or "CLIENT"
+    val body: String,
+    val sentAtUtc: Long,
+)
+
+@Serializable
+data class LocalCommissionLink(
+    val id: String,
+    val workspaceId: String,
+    val token: String,
+    val title: String,
+    val allowedTypes: String,
+    val isActive: Boolean,
+    val createdAtUtc: Long,
+)
 
 @Serializable
 data class CommissionPayment(

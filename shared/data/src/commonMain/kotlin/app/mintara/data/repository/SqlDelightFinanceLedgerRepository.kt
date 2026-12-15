@@ -170,6 +170,43 @@ class SqlDelightFinanceLedgerRepository(
         }
     }
 
+    override suspend fun updateAccount(
+        workspaceId: String,
+        accountId: String,
+        name: String,
+        type: AccountType,
+        openingBalance: Money,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Account name must not be empty" }
+            val existing = requireNotNull(
+                database.mintaraQueries.selectAccountById(accountId, workspaceId).executeAsOneOrNull(),
+            ) { "Account not found" }
+            require(existing.currency_code == openingBalance.currency.code) { "Account currency mismatch" }
+            database.mintaraQueries.updateAccount(
+                name = trimmed,
+                type = type.name,
+                opening_balance_minor = openingBalance.minorUnits,
+                updated_at_utc = nowUtc,
+                id = accountId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
+    override suspend fun deleteAccount(workspaceId: String, accountId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.mintaraQueries.softDeleteAccount(
+                deleted_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+                id = accountId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
     override suspend fun recordTransaction(request: NewTransactionRequest): LedgerTransaction =
         withContext(ioDispatcher) {
             require(request.kind != TransactionKind.TRANSFER_IN && request.kind != TransactionKind.TRANSFER_OUT) {

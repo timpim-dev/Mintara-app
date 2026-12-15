@@ -8,10 +8,12 @@ import app.mintara.core.money.Money
 import app.mintara.database.MintaraDatabase
 import app.mintara.domain.commissions.Commission
 import app.mintara.domain.commissions.CommissionAccountingEngine
+import app.mintara.domain.commissions.CommissionMessage
 import app.mintara.domain.commissions.CommissionPayment
 import app.mintara.domain.commissions.CommissionPaymentKind
 import app.mintara.domain.commissions.CommissionStatus
 import app.mintara.domain.commissions.CommissionType
+import app.mintara.domain.commissions.LocalCommissionLink
 import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.repository.CommissionRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -37,6 +39,7 @@ class SqlDelightCommissionRepository(
                         workspaceId = it.workspace_id,
                         clientId = it.client_id,
                         clientName = it.client_name,
+                        clientContact = it.client_contact,
                         title = it.title,
                         description = it.description,
                         type = CommissionType.valueOf(it.commission_type),
@@ -73,6 +76,41 @@ class SqlDelightCommissionRepository(
                 }
             }
 
+    override fun observeMessages(workspaceId: String, commissionId: String): Flow<List<CommissionMessage>> =
+        database.commissionsQueries.selectCommissionMessages(workspaceId, commissionId)
+            .asFlow()
+            .mapToList(ioDispatcher)
+            .map { rows ->
+                rows.map {
+                    CommissionMessage(
+                        id = it.id,
+                        workspaceId = it.workspace_id,
+                        commissionId = it.commission_id,
+                        senderRole = it.sender_role,
+                        body = it.body,
+                        sentAtUtc = it.sent_at_utc,
+                    )
+                }
+            }
+
+    override fun observeLinks(workspaceId: String): Flow<List<LocalCommissionLink>> =
+        database.commissionsQueries.selectLocalCommissionLinks(workspaceId)
+            .asFlow()
+            .mapToList(ioDispatcher)
+            .map { rows ->
+                rows.map {
+                    LocalCommissionLink(
+                        id = it.id,
+                        workspaceId = it.workspace_id,
+                        token = it.token,
+                        title = it.title,
+                        allowedTypes = it.allowed_types,
+                        isActive = it.is_active != 0L,
+                        createdAtUtc = it.created_at_utc,
+                    )
+                }
+            }
+
     override suspend fun createCommission(commission: Commission, nowUtc: Long): Commission =
         withContext(ioDispatcher) {
             database.commissionsQueries.insertCommission(
@@ -80,6 +118,7 @@ class SqlDelightCommissionRepository(
                 workspace_id = commission.workspaceId,
                 client_id = commission.clientId,
                 client_name = commission.clientName.trim(),
+                client_contact = commission.clientContact?.trim()?.ifEmpty { null },
                 title = commission.title.trim(),
                 description = commission.description,
                 commission_type = commission.type.name,
@@ -120,6 +159,88 @@ class SqlDelightCommissionRepository(
                 id = commissionId,
                 workspace_id = workspaceId,
             )
+        }
+    }
+
+    override suspend fun setStatusDirect(
+        workspaceId: String,
+        commissionId: String,
+        status: CommissionStatus,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            val row = requireNotNull(
+                database.commissionsQueries.selectCommissionById(commissionId, workspaceId).executeAsOneOrNull(),
+            ) { "Commission not found" }
+            val deliveredAt = if (status == CommissionStatus.DELIVERED) nowUtc else row.delivered_at_utc
+            database.commissionsQueries.updateCommissionStatus(
+                status = status.name,
+                delivered_at_utc = deliveredAt,
+                updated_at_utc = nowUtc,
+                id = commissionId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
+    override suspend fun sendMessage(
+        workspaceId: String,
+        commissionId: String,
+        senderRole: String,
+        body: String,
+        nowUtc: Long,
+    ): CommissionMessage = withContext(ioDispatcher) {
+        val trimmed = body.trim()
+        require(trimmed.isNotEmpty()) { "Message body must not be empty" }
+        require(senderRole == "MAKER" || senderRole == "CLIENT") { "Invalid senderRole" }
+        val msg = CommissionMessage(
+            id = IdGenerator.newUuid(),
+            workspaceId = workspaceId,
+            commissionId = commissionId,
+            senderRole = senderRole,
+            body = trimmed,
+            sentAtUtc = nowUtc,
+        )
+        database.commissionsQueries.insertCommissionMessage(
+            id = msg.id,
+            workspace_id = workspaceId,
+            commission_id = commissionId,
+            sender_role = senderRole,
+            body = trimmed,
+            sent_at_utc = nowUtc,
+        )
+        msg
+    }
+
+    override suspend fun createLink(
+        workspaceId: String,
+        title: String,
+        allowedTypes: String,
+        nowUtc: Long,
+    ): LocalCommissionLink = withContext(ioDispatcher) {
+        val link = LocalCommissionLink(
+            id = IdGenerator.newUuid(),
+            workspaceId = workspaceId,
+            token = IdGenerator.randomHexToken(32),
+            title = title.trim().ifEmpty { "Commission Request" },
+            allowedTypes = allowedTypes.trim().ifEmpty { "Art, 3D Print, Custom" },
+            isActive = true,
+            createdAtUtc = nowUtc,
+        )
+        database.commissionsQueries.insertLocalCommissionLink(
+            id = link.id,
+            workspace_id = workspaceId,
+            token = link.token,
+            title = link.title,
+            allowed_types = link.allowedTypes,
+            created_at_utc = nowUtc,
+        )
+        link
+    }
+
+    override suspend fun revokeLink(workspaceId: String, linkId: String) {
+        withContext(ioDispatcher) {
+            database.commissionsQueries.revokeLocalCommissionLink(id = linkId, workspace_id = workspaceId)
         }
     }
 

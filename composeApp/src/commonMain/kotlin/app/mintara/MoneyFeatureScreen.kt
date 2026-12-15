@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -92,6 +93,8 @@ fun MoneyFeatureScreen(
 ) {
     var selectedTab by remember { mutableStateOf(MoneyTab.ACCOUNTS) }
     var activeDialog by remember { mutableStateOf<MoneyDialog?>(null) }
+    var editingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
+    var deletingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -118,6 +121,8 @@ fun MoneyFeatureScreen(
                 accounts = state.accounts,
                 transactions = state.transactions,
                 onAddAccount = { activeDialog = MoneyDialog.ACCOUNT },
+                onEditAccount = { editingAccount = it },
+                onDeleteAccount = { deletingAccount = it },
             )
             MoneyTab.TRANSACTIONS -> transactionsTabItems(
                 accounts = state.accounts,
@@ -164,12 +169,22 @@ fun MoneyFeatureScreen(
         activeDialog = activeDialog,
         onDismiss = { activeDialog = null },
     )
+    AccountEditDeleteDialogsHost(
+        workspaceId = state.workspace.id,
+        repository = repository,
+        editingAccount = editingAccount,
+        deletingAccount = deletingAccount,
+        onDismissEdit = { editingAccount = null },
+        onDismissDelete = { deletingAccount = null },
+    )
 }
 
 private fun LazyListScope.accountsTabItems(
     accounts: List<FinancialAccount>,
     transactions: List<LedgerTransaction>,
     onAddAccount: () -> Unit,
+    onEditAccount: (FinancialAccount) -> Unit,
+    onDeleteAccount: (FinancialAccount) -> Unit,
 ) {
     val reconciled = accounts.map { LedgerAccountingEngine.reconcileAccount(it, transactions) }
     val totals = LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
@@ -209,13 +224,17 @@ private fun LazyListScope.accountsTabItems(
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.AccountBalance,
                 title = account.name,
-                subtitle = "${account.type.name} • ${rec.transactionCount} entries",
+                subtitle = "${account.type.name} • ${rec.transactionCount} entries • ${rec.currentBalance.formatPlain()}",
                 position = GroupPosition.SINGLE,
                 trailing = {
-                    Text(
-                        text = rec.currentBalance.formatPlain(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onEditAccount(account) }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit account")
+                        }
+                        IconButton(onClick = { onDeleteAccount(account) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete account")
+                        }
+                    }
                 },
             )
         }
@@ -357,6 +376,108 @@ private fun LazyListScope.budgetsTabItems(
             onClick = onAddBudget,
         )
     }
+}
+
+@Composable
+private fun AccountEditDeleteDialogsHost(
+    workspaceId: String,
+    repository: FinanceLedgerRepository,
+    editingAccount: FinancialAccount?,
+    deletingAccount: FinancialAccount?,
+    onDismissEdit: () -> Unit,
+    onDismissDelete: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    editingAccount?.let { acc ->
+        EditAccountDialog(
+            account = acc,
+            onDismiss = onDismissEdit,
+            onSave = { name, type, opening ->
+                scope.launch {
+                    repository.updateAccount(
+                        workspaceId = workspaceId,
+                        accountId = acc.id,
+                        name = name,
+                        type = type,
+                        openingBalance = opening,
+                        nowUtc = MintaraClock.nowEpochMillis(),
+                    )
+                    onDismissEdit()
+                }
+            },
+        )
+    }
+    deletingAccount?.let { acc ->
+        AlertDialog(
+            onDismissRequest = onDismissDelete,
+            title = { Text("Delete Account?") },
+            text = {
+                Text("Remove '${acc.name}' from active accounts? Existing transactions stay safely archived in SQLite.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            repository.deleteAccount(workspaceId, acc.id, MintaraClock.nowEpochMillis())
+                            onDismissDelete()
+                        }
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = onDismissDelete) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditAccountDialog(
+    account: FinancialAccount,
+    onDismiss: () -> Unit,
+    onSave: (String, AccountType, Money) -> Unit,
+) {
+    var name by remember(account.id) { mutableStateOf(account.name) }
+    var type by remember(account.id) { mutableStateOf(account.type) }
+    var openingStr by remember(account.id) {
+        mutableStateOf(account.openingBalance.formatPlain().substringBefore(' '))
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Account name") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AccountType.entries.forEach { t ->
+                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
+                    }
+                }
+                OutlinedTextField(
+                    value = openingStr,
+                    onValueChange = { openingStr = it },
+                    label = { Text("Opening balance (${account.currency.code})") },
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val parsed = runCatching { Money.parse(openingStr, account.currency) }
+                    if (name.isBlank()) {
+                        error = "Name is required"
+                    } else if (parsed.isFailure) {
+                        error = parsed.exceptionOrNull()?.message ?: "Invalid amount"
+                    } else {
+                        onSave(name, type, parsed.getOrThrow())
+                    }
+                },
+            ) { Text("Save Changes") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

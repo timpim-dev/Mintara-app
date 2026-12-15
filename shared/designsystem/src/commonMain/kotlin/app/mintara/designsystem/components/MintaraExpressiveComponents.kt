@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -468,5 +472,121 @@ fun MintaraGroupedCardRow(
                 trailing()
             }
         }
+    }
+}
+
+enum class AmbientShapeStyle(val label: String) {
+    SCALLOPS("Scallops"),
+    BLOBS("Soft Pill"),
+    OFF("Off"),
+}
+
+/**
+ * Discreet, ultra-subtle slowly rotating background shapes painted just a few percent
+ * away from the actual surface background color so content remains effortlessly legible.
+ */
+@Composable
+fun MintaraAmbientBackground(
+    style: AmbientShapeStyle = AmbientShapeStyle.SCALLOPS,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val angleSlow = if (reducedMotion || style == AmbientShapeStyle.OFF) {
+        18f
+    } else {
+        val transition = rememberInfiniteTransition(label = "ambient_bg_1")
+        val a by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 72_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "angle_slow",
+        )
+        a
+    }
+    val angleReverse = if (reducedMotion || style == AmbientShapeStyle.OFF) {
+        -24f
+    } else {
+        val transition = rememberInfiniteTransition(label = "ambient_bg_2")
+        val a by transition.animateFloat(
+            initialValue = 360f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 96_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "angle_rev",
+        )
+        a
+    }
+
+    val shapeTintA = MaterialTheme.colorScheme.primary.copy(alpha = 0.055f)
+    val shapeTintB = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (style != AmbientShapeStyle.OFF) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                if (style == AmbientShapeStyle.SCALLOPS) {
+                    drawAmbientScallop(Offset(w * 0.88f, h * 0.14f), w * 0.42f, 12, angleSlow, shapeTintA)
+                    drawAmbientScallop(Offset(w * 0.10f, h * 0.48f), w * 0.36f, 10, angleReverse, shapeTintB)
+                    drawAmbientScallop(Offset(w * 0.84f, h * 0.82f), w * 0.46f, 14, angleSlow * 0.7f, shapeTintA)
+                    drawAmbientScallop(Offset(w * 0.22f, h * 0.88f), w * 0.24f, 8, angleReverse * 1.2f, shapeTintB)
+                } else {
+                    rotate(degrees = angleSlow, pivot = Offset(w * 0.85f, h * 0.18f)) {
+                        drawRoundRect(
+                            color = shapeTintA,
+                            topLeft = Offset(w * 0.55f, h * 0.02f),
+                            size = Size(w * 0.62f, w * 0.44f),
+                            cornerRadius = CornerRadius(140f, 140f),
+                        )
+                    }
+                    rotate(degrees = angleReverse, pivot = Offset(w * 0.12f, h * 0.54f)) {
+                        drawRoundRect(
+                            color = shapeTintB,
+                            topLeft = Offset(-w * 0.18f, h * 0.40f),
+                            size = Size(w * 0.58f, w * 0.46f),
+                            cornerRadius = CornerRadius(160f, 160f),
+                        )
+                    }
+                    rotate(degrees = angleSlow * 0.8f, pivot = Offset(w * 0.80f, h * 0.84f)) {
+                        drawRoundRect(
+                            color = shapeTintA,
+                            topLeft = Offset(w * 0.48f, h * 0.70f),
+                            size = Size(w * 0.65f, w * 0.48f),
+                            cornerRadius = CornerRadius(180f, 180f),
+                        )
+                    }
+                }
+            }
+        }
+        content()
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAmbientScallop(
+    center: Offset,
+    radius: Float,
+    lobes: Int,
+    rotationDegrees: Float,
+    color: Color,
+) {
+    val amp = radius * 0.11f
+    val path = Path()
+    val steps = 140
+    for (i in 0..steps) {
+        val theta = (2.0 * PI * i) / steps
+        val r = radius + amp * cos(lobes * theta).toFloat()
+        val x = center.x + r * cos(theta).toFloat()
+        val y = center.y + r * sin(theta).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    rotate(degrees = rotationDegrees, pivot = center) {
+        drawPath(path = path, color = color)
     }
 }

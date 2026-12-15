@@ -78,4 +78,48 @@ class CommissionRepositoryIntegrationTest {
             commRepo.transitionStatus(ws.id, comm.id, CommissionStatus.DELIVERED, nowUtc = 4000L)
         }
     }
+
+    @Test
+    fun supportsRequestLinksClientChatAndDirectStatusOverrides() = runTest {
+        val db = MintaraDatabase(JvmInMemoryDatabaseDriverFactory().createDriver())
+        val ws = SqlDelightWorkspaceRepository(db).getOrCreateDefaultWorkspace(1000L)
+        val commRepo = SqlDelightCommissionRepository(db)
+
+        val comm = commRepo.createCommission(
+            Commission(
+                id = IdGenerator.newUuid(),
+                workspaceId = ws.id,
+                clientName = "Alex",
+                clientContact = "@alex_makes",
+                title = "Resin Miniature",
+                type = CommissionType.PRINT_3D,
+                status = CommissionStatus.INQUIRY,
+                quotedPrice = Money.parse("75.00", CurrencyCode.EUR),
+            ),
+            nowUtc = 1000L,
+        )
+
+        commRepo.setStatusDirect(ws.id, comm.id, CommissionStatus.ACCEPTED, nowUtc = 1500L)
+        assertEquals(CommissionStatus.ACCEPTED, commRepo.observeCommissions(ws.id).first().single().status)
+        assertEquals("@alex_makes", commRepo.observeCommissions(ws.id).first().single().clientContact)
+
+        commRepo.sendMessage(ws.id, comm.id, senderRole = "MAKER", body = "Approved! Starting tomorrow.", nowUtc = 2000L)
+        commRepo.sendMessage(ws.id, comm.id, senderRole = "CLIENT", body = "Awesome, thanks!", nowUtc = 2100L)
+        val messages = commRepo.observeMessages(ws.id, comm.id).first()
+        assertEquals(2, messages.size)
+        assertEquals("MAKER", messages[0].senderRole)
+        assertEquals("CLIENT", messages[1].senderRole)
+
+        val link = commRepo.createLink(
+            workspaceId = ws.id,
+            title = "3D Print Requests",
+            allowedTypes = "3D Print, Custom",
+            nowUtc = 3000L,
+        )
+        assertEquals(1, commRepo.observeLinks(ws.id).first().size)
+        assertEquals(true, commRepo.observeLinks(ws.id).first().single().isActive)
+
+        commRepo.revokeLink(ws.id, link.id)
+        assertEquals(false, commRepo.observeLinks(ws.id).first().single().isActive)
+    }
 }

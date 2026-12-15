@@ -26,6 +26,18 @@ SELECT * FROM repayment
 WHERE workspace_id = ? AND is_deleted = 0
 ORDER BY occurred_at_utc ASC;
 
+selectAdjustmentSchedules:
+SELECT * FROM debt_adjustment_schedule
+WHERE workspace_id = ? AND is_deleted = 0;
+
+insertAdjustmentSchedule:
+INSERT INTO debt_adjustment_schedule(
+    id, workspace_id, debt_id, mode, rate_or_amount_decimal, interval_unit, interval_count,
+    compounding, day_count_convention, approval_mode, cap_minor, start_date_iso,
+    pause_or_end_date_iso, disclosure_acknowledged_at_utc, created_at_utc, updated_at_utc,
+    is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, NULL, ?, ?, ?, 0, NULL, 1);
+
 insertRepayment:
 INSERT INTO repayment(
     id, workspace_id, debt_id, kind, principal_allocated_minor, adjustment_allocated_minor,

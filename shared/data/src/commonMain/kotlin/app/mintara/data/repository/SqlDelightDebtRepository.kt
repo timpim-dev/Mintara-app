@@ -2,9 +2,15 @@ package app.mintara.data.repository
 
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
+import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
+import app.mintara.core.money.DecimalAmount
 import app.mintara.core.money.Money
 import app.mintara.database.MintaraDatabase
+import app.mintara.domain.debts.AdjustmentMode
+import app.mintara.domain.debts.CompoundingMode
+import app.mintara.domain.debts.DayCountConvention
+import app.mintara.domain.debts.DebtAdjustmentSchedule
 import app.mintara.domain.debts.DebtCategory
 import app.mintara.domain.debts.DebtDirection
 import app.mintara.domain.debts.DebtRecord
@@ -67,6 +73,25 @@ class SqlDelightDebtRepository(
                 }
             }
 
+    override fun observeSchedules(workspaceId: String): Flow<Map<String, DebtAdjustmentSchedule>> =
+        database.debtsQueries.selectAdjustmentSchedules(workspaceId)
+            .asFlow()
+            .mapToList(ioDispatcher)
+            .map { rows ->
+                rows.associate { row ->
+                    val debtRow = database.debtsQueries.selectDebtById(row.debt_id, workspaceId).executeAsOneOrNull()
+                    val currency = CurrencyCode(debtRow?.currency_code ?: "USD")
+                    row.debt_id to DebtAdjustmentSchedule(
+                        mode = AdjustmentMode.valueOf(row.mode),
+                        rateOrAmount = DecimalAmount.parse(row.rate_or_amount_decimal),
+                        compounding = CompoundingMode.valueOf(row.compounding),
+                        dayCountConvention = DayCountConvention.valueOf(row.day_count_convention),
+                        cap = row.cap_minor?.let { Money(it, currency) },
+                        disclosureAcknowledged = row.disclosure_acknowledged_at_utc > 0L,
+                    )
+                }
+            }
+
     override suspend fun createDebt(debt: DebtRecord, nowUtc: Long): DebtRecord =
         withContext(ioDispatcher) {
             database.debtsQueries.insertDebt(
@@ -86,6 +111,34 @@ class SqlDelightDebtRepository(
             )
             debt
         }
+
+    override suspend fun saveAdjustmentSchedule(
+        workspaceId: String,
+        debtId: String,
+        schedule: DebtAdjustmentSchedule,
+        intervalUnit: String,
+        startDateIso: String,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            database.debtsQueries.insertAdjustmentSchedule(
+                id = IdGenerator.newUuid(),
+                workspace_id = workspaceId,
+                debt_id = debtId,
+                mode = schedule.mode.name,
+                rate_or_amount_decimal = schedule.rateOrAmount.toPlainString(),
+                interval_unit = intervalUnit,
+                interval_count = 1L,
+                compounding = schedule.compounding.name,
+                day_count_convention = schedule.dayCountConvention.name,
+                cap_minor = schedule.cap?.minorUnits,
+                start_date_iso = startDateIso,
+                disclosure_acknowledged_at_utc = nowUtc,
+                created_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+            )
+        }
+    }
 
     override suspend fun recordRepayment(entry: RepaymentEntry, nowUtc: Long): RepaymentEntry =
         withContext(ioDispatcher) {

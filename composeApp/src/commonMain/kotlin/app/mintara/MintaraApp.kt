@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
 import app.mintara.core.time.MintaraClock
+import app.mintara.designsystem.components.AmbientShapeStyle
 import app.mintara.designsystem.components.GroupPosition
+import app.mintara.designsystem.components.MintaraAmbientBackground
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraExpressiveBarChart
@@ -124,6 +126,7 @@ fun MintaraApp(deps: MintaraDependencies) {
     var workspace by remember { mutableStateOf<LocalWorkspace?>(null) }
     var currentDestination by remember { mutableStateOf(MintaraDestination.HOME) }
     var privacyMode by remember { mutableStateOf(false) }
+    var ambientStyle by remember { mutableStateOf(AmbientShapeStyle.SCALLOPS) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(deps) {
@@ -185,21 +188,28 @@ fun MintaraApp(deps: MintaraDependencies) {
             subscriptionCandidates = candidates,
         )
 
+        val appearance = AppearanceHostState(
+            themeSettings = themeSettings,
+            privacyMode = privacyMode,
+            ambientStyle = ambientStyle,
+            onAmbientStyleChange = { ambientStyle = it },
+            onTogglePrivacy = { privacyMode = !privacyMode },
+            onThemeSettingsChange = onThemeChange,
+        )
+
         AdaptiveAppScaffold(
             currentDestination = currentDestination,
             onNavigate = { currentDestination = it },
         ) { modifier ->
-            MintaraDestinationHost(
-                destination = currentDestination,
-                financeState = financeState,
-                deps = deps,
-                themeSettings = themeSettings,
-                privacyMode = privacyMode,
-                onTogglePrivacy = { privacyMode = !privacyMode },
-                onThemeSettingsChange = onThemeChange,
-                onNavigate = { currentDestination = it },
-                modifier = modifier,
-            )
+            MintaraAmbientBackground(style = ambientStyle, modifier = modifier) {
+                MintaraDestinationHost(
+                    destination = currentDestination,
+                    financeState = financeState,
+                    deps = deps,
+                    appearance = appearance,
+                    onNavigate = { currentDestination = it },
+                )
+            }
         }
     }
 }
@@ -319,29 +329,34 @@ private fun MintaraFloatingNavBar(
     }
 }
 
+private data class AppearanceHostState(
+    val themeSettings: MintaraThemeSettings,
+    val privacyMode: Boolean,
+    val ambientStyle: AmbientShapeStyle,
+    val onAmbientStyleChange: (AmbientShapeStyle) -> Unit,
+    val onTogglePrivacy: () -> Unit,
+    val onThemeSettingsChange: (MintaraThemeSettings) -> Unit,
+)
+
 @Composable
 private fun MintaraDestinationHost(
     destination: MintaraDestination,
     financeState: WorkspaceFinanceState,
     deps: MintaraDependencies,
-    themeSettings: MintaraThemeSettings,
-    privacyMode: Boolean,
-    onTogglePrivacy: () -> Unit,
-    onThemeSettingsChange: (MintaraThemeSettings) -> Unit,
+    appearance: AppearanceHostState,
     onNavigate: (MintaraDestination) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
     Crossfade(
         targetState = destination,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
     ) { target ->
         when (target) {
             MintaraDestination.HOME -> DashboardScreen(
                 state = financeState,
-                privacyMode = privacyMode,
-                onTogglePrivacy = onTogglePrivacy,
+                privacyMode = appearance.privacyMode,
+                onTogglePrivacy = appearance.onTogglePrivacy,
                 onNavigate = onNavigate,
             )
             MintaraDestination.MONEY -> MoneyFeatureScreen(
@@ -358,10 +373,12 @@ private fun MintaraDestinationHost(
                 deps = deps,
             )
             MintaraDestination.SETTINGS -> SettingsShellScreen(
-                settings = themeSettings,
-                privacyMode = privacyMode,
-                onTogglePrivacy = onTogglePrivacy,
-                onSettingsChange = onThemeSettingsChange,
+                settings = appearance.themeSettings,
+                privacyMode = appearance.privacyMode,
+                ambientStyle = appearance.ambientStyle,
+                onAmbientStyleChange = appearance.onAmbientStyleChange,
+                onTogglePrivacy = appearance.onTogglePrivacy,
+                onSettingsChange = appearance.onThemeSettingsChange,
             )
         }
     }
@@ -446,7 +463,7 @@ private fun DashboardScreen(
                 MintaraBentoTile(
                     valueText = "Work",
                     label = "Commissions",
-                    subtitle = "& Money Owed",
+                    subtitle = "Links, chat & status",
                     containerColor = Color(0xFF8B3100),
                     contentColor = Color(0xFFFFEDE4),
                     minHeight = 140.dp,
@@ -615,6 +632,8 @@ private fun DashboardTopBrandBar(
 private fun SettingsShellScreen(
     settings: MintaraThemeSettings,
     privacyMode: Boolean,
+    ambientStyle: AmbientShapeStyle,
+    onAmbientStyleChange: (AmbientShapeStyle) -> Unit,
     onTogglePrivacy: () -> Unit,
     onSettingsChange: (MintaraThemeSettings) -> Unit,
 ) {
@@ -631,6 +650,25 @@ private fun SettingsShellScreen(
             )
         }
         item { AppearanceSettingsCard(settings = settings, onSettingsChange = onSettingsChange) }
+        item {
+            MintaraCard {
+                Text(
+                    text = "Home ambient shapes",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = "Discreet slowly rotating shapes blended close to your background color",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraExpressiveSegmentedBar(
+                    options = AmbientShapeStyle.entries.map { it.label },
+                    selectedIndex = AmbientShapeStyle.entries.indexOf(ambientStyle),
+                    onSelect = { idx -> onAmbientStyleChange(AmbientShapeStyle.entries[idx]) },
+                )
+            }
+        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 MintaraGroupedCardRow(
