@@ -21,7 +21,10 @@ detekt {
             "shared/database/src",
             "shared/domain/src",
             "shared/data/src",
+            "shared/sync/src",
+            "shared/auth/src",
             "composeApp/src",
+            "backend/src",
         ),
     )
 }
