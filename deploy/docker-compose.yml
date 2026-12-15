@@ -1,0 +1,57 @@
+# Mintara Self-Hosted Full Deployment (PostgreSQL + Backend on internal network)
+# Always place behind a TLS-terminating reverse proxy (Caddy / Nginx / Traefik).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mintara
+      POSTGRES_USER: ${MINTARA_DB_USER:?Set MINTARA_DB_USER in .env}
+      POSTGRES_PASSWORD: ${MINTARA_DB_PASSWORD:?Set MINTARA_DB_PASSWORD in .env}
+    volumes:
+      - mintara_pgdata:/var/lib/postgresql/data
+      - ../backend/src/main/resources/db/V001__initial_postgres.sql:/docker-entrypoint-initdb.d/V001__initial_postgres.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MINTARA_DB_USER} -d mintara"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mintara_internal
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 8080
+      MINTARA_DB_URL: jdbc:postgresql://db:5432/mintara
+      MINTARA_DB_USER: ${MINTARA_DB_USER:?Set MINTARA_DB_USER}
+      MINTARA_DB_PASSWORD: ${MINTARA_DB_PASSWORD:?Set MINTARA_DB_PASSWORD}
+      MINTARA_JWT_SECRET: ${MINTARA_JWT_SECRET:?Set 32+ char MINTARA_JWT_SECRET}
+      MINTARA_ADMIN_BOOTSTRAP_TOKEN: ${MINTARA_ADMIN_BOOTSTRAP_TOKEN:?Set MINTARA_ADMIN_BOOTSTRAP_TOKEN}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - mintara_uploads:/var/lib/mintara/uploads
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - mintara_internal
+
+volumes:
+  mintara_pgdata:
+  mintara_uploads:
+
+networks:
+  mintara_internal:
+    driver: bridge

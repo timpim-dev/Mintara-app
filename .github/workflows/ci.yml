@@ -33,8 +33,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Run Detekt static analysis
         run: ./gradlew detekt
-      - name: Run shared JVM unit & integration tests
-        run: ./gradlew :shared:core:jvmTest :shared:designsystem:jvmTest :shared:database:jvmTest :shared:domain:jvmTest :shared:data:jvmTest
+      - name: Run all shared & backend unit, integration, and security tests
+        run: ./gradlew :shared:core:jvmTest :shared:designsystem:jvmTest :shared:database:jvmTest :shared:domain:jvmTest :shared:data:jvmTest :shared:sync:jvmTest :shared:auth:jvmTest :backend:test
       - name: Assemble Android Debug APK & Lint
         run: ./gradlew :composeApp:assembleDebug :composeApp:lintDebug
 
