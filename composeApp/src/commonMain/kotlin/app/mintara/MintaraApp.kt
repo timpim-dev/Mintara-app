@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
@@ -806,6 +807,11 @@ private fun DashboardTopBrandBar(
 private fun SettingsShellScreen(
     appearance: AppearanceHostState,
 ) {
+    var showAbout by remember { mutableStateOf(false) }
+    if (showAbout) {
+        AboutMintaraScreen(onBack = { showAbout = false })
+        return
+    }
     val settings = appearance.themeSettings
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -880,6 +886,15 @@ private fun SettingsShellScreen(
                     },
                 )
             }
+        }
+        item {
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.Info,
+                title = "About Mintara",
+                subtitle = "v$MINTARA_APP_VERSION • Updates & Developer (7_starred_wix)",
+                position = GroupPosition.SINGLE,
+                onClick = { showAbout = true },
+            )
         }
     }
 }
