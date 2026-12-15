@@ -1,9 +1,5 @@
 package app.mintara.backend
 
-import app.mintara.core.id.IdGenerator
-import app.mintara.sync.SyncOperationAck
-import app.mintara.sync.SyncPushRequest
-import app.mintara.sync.SyncPushResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -27,12 +23,27 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable
 data class CapabilitiesResponse(
     val apiVersion: String = "v1",
-    val schemaVersion: Int = 7,
+    val schemaVersion: Int = 8,
     val supportsSync: Boolean = true,
     val supportsPublicLinks: Boolean = true,
     val supportsPayments: Boolean,
     val supportsMessaging: Boolean,
+    val databaseProvider: String = "postgres",
+    val officialIdentity: OfficialIdentityStatus = OfficialIdentityStatus(
+        imageTag = "self-hosted",
+        edition = "self-hosted",
+        officialVerified = false,
+    ),
     val limits: HostedTierLimits,
+)
+
+@Serializable
+data class HealthResponse(
+    val status: String = "ok",
+    val databaseProvider: String,
+    val imageTag: String,
+    val officialVerified: Boolean,
+    val officialTag64: String? = null,
 )
 
 @Serializable
@@ -72,28 +83,28 @@ class TenantIsolatedStore {
         return validTokens[token]
     }
 
-    fun applySyncPush(tenantId: String, request: SyncPushRequest): SyncPushResponse {
+    fun applySyncPush(tenantId: String, request: BackendSyncPushRequest): BackendSyncPushResponse {
         val tenantRecords = tenantSyncData.computeIfAbsent(tenantId) { ConcurrentHashMap() }
         val acks = request.operations.map { op ->
             val dedupeKey = "$tenantId:${op.operationId}"
             val firstTime = seenSyncOps.putIfAbsent(dedupeKey, true) == null
             if (!firstTime) {
-                SyncOperationAck(operationId = op.operationId, accepted = true, duplicateIgnored = true)
+                BackendSyncOperationAck(operationId = op.operationId, accepted = true, duplicateIgnored = true)
             } else {
                 tenantRecords["${op.entityType}:${op.entityId}"] = op.fields
-                SyncOperationAck(operationId = op.operationId, accepted = true, serverVersion = op.baseVersion + 1)
+                BackendSyncOperationAck(operationId = op.operationId, accepted = true, serverVersion = op.baseVersion + 1)
             }
         }
-        return SyncPushResponse(newCheckpoint = request.checkpoint + 1, acks = acks)
+        return BackendSyncPushResponse(newCheckpoint = request.checkpoint + 1, acks = acks)
     }
 
     fun readTenantEntity(tenantId: String, entityKey: String): Map<String, String>? =
         tenantSyncData[tenantId]?.get(entityKey)
 
     fun createPublicLink(tenantId: String, req: CreatePublicLinkRequest): CreatePublicLinkResponse {
-        val rawToken = IdGenerator.randomHexToken(32) // 256 bits entropy
+        val rawToken = BackendIdGenerator.randomHexToken(32) // 256 bits entropy
         val hash = sha256Hex(rawToken)
-        val linkId = IdGenerator.newUuid()
+        val linkId = BackendIdGenerator.newUuid()
         val stored = StoredPublicLink(
             id = linkId,
             tenantId = tenantId,
@@ -130,7 +141,7 @@ class TenantIsolatedStore {
     internal fun recordSubmission(link: StoredPublicLink, sub: CustomerSubmissionRequest): String {
         link.requestCount++
         submissionsByTenant.computeIfAbsent(link.tenantId) { mutableListOf() }.add(sub)
-        return IdGenerator.newUuid()
+        return BackendIdGenerator.newUuid()
     }
 }
 
@@ -146,17 +157,35 @@ fun Application.configureMintaraBackend(
         header("X-Frame-Options", "DENY")
         header("Referrer-Policy", "no-referrer")
         header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        header("X-Mintara-Image-Tag", config.officialIdentity.imageTag)
+        config.officialIdentity.recognizableTag64?.let { tag ->
+            header("X-Mintara-Official-Tag", tag)
+        }
     }
 
     val webhookVerifier = config.webhookSigningSecret?.let { WebhookSignatureVerifier(it) }
+    val activeDbName = config.databaseProvider?.kind?.envName ?: "postgres"
 
     routing {
-        get("/health") { call.respond(HttpStatusCode.OK, mapOf("status" to "ok")) }
+        get("/health") {
+            call.respond(
+                HttpStatusCode.OK,
+                HealthResponse(
+                    status = "ok",
+                    databaseProvider = activeDbName,
+                    imageTag = config.officialIdentity.imageTag,
+                    officialVerified = config.officialIdentity.officialVerified,
+                    officialTag64 = config.officialIdentity.recognizableTag64,
+                ),
+            )
+        }
         get("/api/v1/capabilities") {
             call.respond(
                 CapabilitiesResponse(
                     supportsPayments = config.stripeConfigured || config.revolutConfigured,
                     supportsMessaging = config.messagingConfiguredChannels.isNotEmpty(),
+                    databaseProvider = activeDbName,
+                    officialIdentity = config.officialIdentity,
                     limits = config.limits,
                 ),
             )
@@ -171,7 +200,7 @@ private fun io.ktor.server.routing.Route.registerSyncRoutes(store: TenantIsolate
     post("/api/v1/sync/push") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
             ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
-        val body = call.receive<SyncPushRequest>()
+        val body = call.receive<BackendSyncPushRequest>()
         call.respond(HttpStatusCode.OK, store.applySyncPush(tenantId, body))
     }
     get("/api/v1/sync/entity/{key}") {
@@ -262,7 +291,16 @@ private fun io.ktor.server.routing.Route.registerWebhookRoutes(webhookVerifier: 
     }
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    if (args.contains("--mint-official-tag")) {
+        val secret = System.getenv("MINTARA_OFFICIAL_KEY").orEmpty()
+        val label = System.getenv("MINTARA_OFFICIAL_LABEL")?.ifBlank { null } ?: "mintara-official"
+        val minted = OfficialBuildAttestation.mint(secret, label)
+        println("MINTARA_IMAGE_TAG=official")
+        println("MINTARA_OFFICIAL_TAG=${minted.recognizableTag}")
+        println("MINTARA_OFFICIAL_ENVELOPE=${minted.encryptedEnvelope}")
+        return
+    }
     val config = BackendConfig.fromEnvironment()
     embeddedServer(Netty, port = config.port) {
         configureMintaraBackend(config)

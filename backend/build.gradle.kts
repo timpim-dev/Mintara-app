@@ -13,8 +13,6 @@ kotlin {
 }
 
 dependencies {
-    implementation(projects.shared.core)
-    implementation(projects.shared.sync)
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.content.negotiation)

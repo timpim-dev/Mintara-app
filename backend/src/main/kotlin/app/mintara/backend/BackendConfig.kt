@@ -21,17 +21,38 @@ data class BackendConfig(
     val revolutConfigured: Boolean = false,
     val messagingConfiguredChannels: Set<String> = emptySet(),
     val limits: HostedTierLimits = HostedTierLimits(),
+    val databaseProvider: DatabaseProviderConfig? = null,
+    val officialIdentity: OfficialIdentityStatus = OfficialIdentityStatus(
+        imageTag = "self-hosted",
+        edition = "self-hosted",
+        officialVerified = false,
+        recognizableTag64 = null,
+    ),
+    val requireOfficialAttestation: Boolean = false,
 ) {
     init {
         require(jwtSecret.length >= 32 && !jwtSecret.contains("CHANGE_ME")) {
             "MINTARA_JWT_SECRET must be at least 32 characters and not a placeholder value"
         }
+        if (requireOfficialAttestation) {
+            require(officialIdentity.officialVerified) {
+                "MINTARA_REQUIRE_OFFICIAL=true requires a valid AES-256-GCM verified 64-bit official tag"
+            }
+        }
     }
 
     companion object {
-        fun fromEnvironment(): BackendConfig {
-            val env = System.getenv()
+        fun fromEnvironment(env: Map<String, String> = System.getenv()): BackendConfig {
             val jwtSecret = env["MINTARA_JWT_SECRET"].orEmpty()
+            val imageTag = env["MINTARA_IMAGE_TAG"]?.ifBlank { null } ?: "self-hosted"
+            val officialIdentity = OfficialBuildAttestation.verify(
+                imageTag = imageTag,
+                expectedPublicTag = env["MINTARA_OFFICIAL_TAG"],
+                encryptedEnvelope = env["MINTARA_OFFICIAL_ENVELOPE"],
+                secretKey = env["MINTARA_OFFICIAL_KEY"],
+                instanceLabel = env["MINTARA_OFFICIAL_LABEL"]?.ifBlank { null } ?: "mintara-official",
+            )
+            val dbConfig = DatabaseProviderConfig.fromEnvironment(env)
             return BackendConfig(
                 port = env["PORT"]?.toIntOrNull() ?: 8080,
                 jwtSecret = jwtSecret,
@@ -49,6 +70,9 @@ data class BackendConfig(
                     maxUploadedFilesPerTenant = env["MINTARA_MAX_FILES"]?.toIntOrNull() ?: 50,
                     maxDevicesPerTenant = env["MINTARA_MAX_DEVICES"]?.toIntOrNull() ?: 5,
                 ),
+                databaseProvider = dbConfig,
+                officialIdentity = officialIdentity,
+                requireOfficialAttestation = env["MINTARA_REQUIRE_OFFICIAL"]?.equals("true", ignoreCase = true) == true,
             )
         }
     }

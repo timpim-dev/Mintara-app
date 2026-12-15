@@ -1,6 +1,5 @@
 package app.mintara.backend
 
-import app.mintara.core.id.IdGenerator
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
@@ -72,7 +71,7 @@ object UploadSecurityValidator {
                     .digest(bytes)
                     .joinToString("") { "%02x".format(it) }
                 UploadValidationResult.Accepted(
-                    objectKey = "quarantine/${IdGenerator.newUuid()}",
+                    objectKey = "quarantine/${BackendIdGenerator.newUuid()}",
                     sanitizedFilename = sanitized,
                     verifiedFormat = format,
                     sha256Hex = sha256,

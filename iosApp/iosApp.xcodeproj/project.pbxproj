@@ -265,6 +265,7 @@
 					"$(inherited)",
 					"-framework",
 					ComposeApp,
+					"-lsqlite3",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.mintara.ios;
 				SDKROOT = iphoneos;
@@ -292,6 +293,7 @@
 					"$(inherited)",
 					"-framework",
 					ComposeApp,
+					"-lsqlite3",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.mintara.ios;
 				SDKROOT = iphoneos;

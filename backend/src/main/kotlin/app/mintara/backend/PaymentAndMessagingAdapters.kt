@@ -1,6 +1,5 @@
 package app.mintara.backend
 
-import app.mintara.core.money.Money
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -22,14 +21,14 @@ sealed interface PaymentLinkResult {
 interface PaymentProviderAdapter {
     val provider: PaymentProviderKind
     val isConfigured: Boolean
-    fun createPaymentLink(amount: Money, description: String, referenceId: String): PaymentLinkResult
+    fun createPaymentLink(amount: BackendMoney, description: String, referenceId: String): PaymentLinkResult
 }
 
 class SetupRequiredPaymentAdapter(
     override val provider: PaymentProviderKind,
 ) : PaymentProviderAdapter {
     override val isConfigured: Boolean = false
-    override fun createPaymentLink(amount: Money, description: String, referenceId: String): PaymentLinkResult =
+    override fun createPaymentLink(amount: BackendMoney, description: String, referenceId: String): PaymentLinkResult =
         PaymentLinkResult.SetupRequired(
             provider = provider,
             reason = "${provider.name} server credentials are not configured. " +
