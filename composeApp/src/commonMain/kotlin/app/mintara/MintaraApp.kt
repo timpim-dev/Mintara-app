@@ -1,7 +1,6 @@
 package app.mintara
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -53,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -105,6 +105,7 @@ import mintara.composeapp.generated.resources.Res
 import mintara.composeapp.generated.resources.mintara_logo
 import org.jetbrains.compose.resources.painterResource
 
+@Immutable
 data class WorkspaceFinanceState(
     val workspace: LocalWorkspace,
     val accounts: List<FinancialAccount>,
@@ -376,6 +377,7 @@ private fun MintaraFloatingNavBar(
     }
 }
 
+@Immutable
 private data class AppearanceHostState(
     val themeSettings: MintaraThemeSettings,
     val privacyMode: Boolean,
@@ -396,44 +398,37 @@ private fun MintaraDestinationHost(
     appearance: AppearanceHostState,
     onNavigate: (MintaraDestination) -> Unit,
 ) {
-    val reducedMotion = LocalReducedMotion.current
-    Crossfade(
-        targetState = destination,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
-        modifier = Modifier.fillMaxSize(),
-    ) { target ->
-        when (target) {
-            MintaraDestination.HOME -> MintaraAmbientBackground(style = appearance.ambientStyle) {
-                DashboardScreen(
-                    state = financeState,
-                    privacyMode = appearance.privacyMode,
-                    connectedAccount = appearance.connectedAccount,
-                    onTogglePrivacy = appearance.onTogglePrivacy,
-                    onOpenAccountAuth = appearance.onOpenAccountAuth,
-                    onNavigate = onNavigate,
-                )
-            }
-            MintaraDestination.MONEY -> MoneyFeatureScreen(
+    when (destination) {
+        MintaraDestination.HOME -> MintaraAmbientBackground(style = appearance.ambientStyle) {
+            DashboardScreen(
                 state = financeState,
-                repository = deps.financeRepository,
-                subscriptionRepository = deps.subscriptionRepository,
-            )
-            MintaraDestination.WORK -> WorkFeatureScreen(
-                workspaceId = financeState.workspace.id,
-                deps = deps,
+                privacyMode = appearance.privacyMode,
                 connectedAccount = appearance.connectedAccount,
+                onTogglePrivacy = appearance.onTogglePrivacy,
                 onOpenAccountAuth = appearance.onOpenAccountAuth,
-            )
-            MintaraDestination.TOOLS -> ToolsFeatureScreen(
-                workspaceId = financeState.workspace.id,
-                deps = deps,
-                connectedAccount = appearance.connectedAccount,
-                onOpenAccountAuth = appearance.onOpenAccountAuth,
-            )
-            MintaraDestination.SETTINGS -> SettingsShellScreen(
-                appearance = appearance,
+                onNavigate = onNavigate,
             )
         }
+        MintaraDestination.MONEY -> MoneyFeatureScreen(
+            state = financeState,
+            repository = deps.financeRepository,
+            subscriptionRepository = deps.subscriptionRepository,
+        )
+        MintaraDestination.WORK -> WorkFeatureScreen(
+            workspaceId = financeState.workspace.id,
+            deps = deps,
+            connectedAccount = appearance.connectedAccount,
+            onOpenAccountAuth = appearance.onOpenAccountAuth,
+        )
+        MintaraDestination.TOOLS -> ToolsFeatureScreen(
+            workspaceId = financeState.workspace.id,
+            deps = deps,
+            connectedAccount = appearance.connectedAccount,
+            onOpenAccountAuth = appearance.onOpenAccountAuth,
+        )
+        MintaraDestination.SETTINGS -> SettingsShellScreen(
+            appearance = appearance,
+        )
     }
 }
 

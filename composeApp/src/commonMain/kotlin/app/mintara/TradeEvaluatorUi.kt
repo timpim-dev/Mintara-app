@@ -101,21 +101,23 @@ private fun TradeEvaluatorCard(
     var receivedName by remember { mutableStateOf("Received Item") }
     var receivedValueStr by remember { mutableStateOf("215.00") }
 
-    val evaluated = runCatching {
-        val offeredMoney = Money.parse(offeredValueStr, currency)
-        val receivedMoney = Money.parse(receivedValueStr, currency)
-        val items = listOf(
-            TradeItemInput(offeredName.ifBlank { "Offered" }, TradeSide.OFFERED, ItemCondition.GOOD, offeredMoney),
-            TradeItemInput(receivedName.ifBlank { "Received" }, TradeSide.RECEIVED, ItemCondition.GOOD, receivedMoney),
-        )
-        TradeEvaluatorEngine.evaluate(
-            id = IdGenerator.newUuid(),
-            workspaceId = workspaceId,
-            title = title,
-            currency = currency,
-            items = items,
-        ) to items
-    }.getOrNull()
+    val evaluated = remember(workspaceId, title, currency, offeredName, offeredValueStr, receivedName, receivedValueStr) {
+        runCatching {
+            val offeredMoney = Money.parse(offeredValueStr, currency)
+            val receivedMoney = Money.parse(receivedValueStr, currency)
+            val items = listOf(
+                TradeItemInput(offeredName.ifBlank { "Offered" }, TradeSide.OFFERED, ItemCondition.GOOD, offeredMoney),
+                TradeItemInput(receivedName.ifBlank { "Received" }, TradeSide.RECEIVED, ItemCondition.GOOD, receivedMoney),
+            )
+            TradeEvaluatorEngine.evaluate(
+                id = IdGenerator.newUuid(),
+                workspaceId = workspaceId,
+                title = title,
+                currency = currency,
+                items = items,
+            ) to items
+        }.getOrNull()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         evaluated?.let { (eval, _) -> TradeVerdictHeroRow(eval) }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,9 +44,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -95,17 +96,19 @@ fun MintaraScallopBadge(
         Spacer(
             modifier = Modifier
                 .size(size)
+                .graphicsLayer {
+                    rotationZ = rotationState.value
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
                 .drawWithCache {
                     val cx = this.size.width / 2f
                     val cy = this.size.height / 2f
                     val baseR = (minOf(cx, cy) - 5.dp.toPx()) * 0.88f
-                    val cachedPath = buildScallopPath(Offset(cx, cy), baseR, lobes, 0.115f, steps = 120)
+                    val cachedPath = buildScallopPath(Offset(cx, cy), baseR, lobes, 0.115f, steps = 96)
                     val stroke = Stroke(width = 3.5.dp.toPx())
                     onDrawBehind {
-                        rotate(degrees = rotationState.value) {
-                            drawPath(path = cachedPath, color = fillColor)
-                            drawPath(path = cachedPath, color = strokeColor, style = stroke)
-                        }
+                        drawPath(path = cachedPath, color = fillColor)
+                        drawPath(path = cachedPath, color = strokeColor, style = stroke)
                     }
                 },
         )
@@ -507,8 +510,9 @@ fun MintaraAmbientBackground(
 }
 
 /**
- * Isolated draw-only ambient layer: caches geometry in [drawWithCache] and reads animation
- * state exclusively inside [onDrawBehind] so parent content NEVER recomposes on animation ticks.
+ * Hardware-accelerated ambient layer: each shape is rasterized ONCE into its own static
+ * graphics layer and rotated purely via GPU `rotationZ` transform (zero SW Path Mask
+ * re-rasterization, zero allocations, zero parent recompositions).
  */
 @Composable
 private fun AmbientShapesLayer(
@@ -546,54 +550,72 @@ private fun AmbientShapesLayer(
         )
     }
 
-    Spacer(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val c1 = Offset(w * 0.88f, h * 0.14f)
-                val c2 = Offset(w * 0.10f, h * 0.48f)
-                val c3 = Offset(w * 0.84f, h * 0.82f)
-                val c4 = Offset(w * 0.22f, h * 0.88f)
-                val p1 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c1, w * 0.42f, 12, 0.11f, 96) else null
-                val p2 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c2, w * 0.36f, 10, 0.11f, 96) else null
-                val p3 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c3, w * 0.46f, 14, 0.11f, 96) else null
-                val p4 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c4, w * 0.24f, 8, 0.11f, 72) else null
+    Box(modifier = Modifier.fillMaxSize()) {
+        RotatingAmbientShapeNode(
+            style = style,
+            lobes = 12,
+            color = shapeTintA,
+            rotationProvider = { angleSlowState.value },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 90.dp, y = (-50).dp)
+                .size(280.dp),
+        )
+        RotatingAmbientShapeNode(
+            style = style,
+            lobes = 10,
+            color = shapeTintB,
+            rotationProvider = { angleReverseState.value },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (-95).dp, y = (-10).dp)
+                .size(250.dp),
+        )
+        RotatingAmbientShapeNode(
+            style = style,
+            lobes = 14,
+            color = shapeTintA,
+            rotationProvider = { angleSlowState.value * 0.7f },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 80.dp, y = 70.dp)
+                .size(300.dp),
+        )
+    }
+}
 
+@Composable
+private fun RotatingAmbientShapeNode(
+    style: AmbientShapeStyle,
+    lobes: Int,
+    color: Color,
+    rotationProvider: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier
+            .graphicsLayer {
+                rotationZ = rotationProvider()
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithCache {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension * 0.44f
+                val scallopPath = if (style == AmbientShapeStyle.SCALLOPS) {
+                    buildScallopPath(center, radius, lobes, 0.11f, steps = 84)
+                } else {
+                    null
+                }
                 onDrawBehind {
-                    val slow = angleSlowState.value
-                    val rev = angleReverseState.value
-                    if (style == AmbientShapeStyle.SCALLOPS) {
-                        p1?.let { rotate(degrees = slow, pivot = c1) { drawPath(it, color = shapeTintA) } }
-                        p2?.let { rotate(degrees = rev, pivot = c2) { drawPath(it, color = shapeTintB) } }
-                        p3?.let { rotate(degrees = slow * 0.7f, pivot = c3) { drawPath(it, color = shapeTintA) } }
-                        p4?.let { rotate(degrees = rev * 1.2f, pivot = c4) { drawPath(it, color = shapeTintB) } }
+                    if (scallopPath != null) {
+                        drawPath(scallopPath, color = color)
                     } else {
-                        rotate(degrees = slow, pivot = Offset(w * 0.85f, h * 0.18f)) {
-                            drawRoundRect(
-                                color = shapeTintA,
-                                topLeft = Offset(w * 0.55f, h * 0.02f),
-                                size = Size(w * 0.62f, w * 0.44f),
-                                cornerRadius = CornerRadius(140f, 140f),
-                            )
-                        }
-                        rotate(degrees = rev, pivot = Offset(w * 0.12f, h * 0.54f)) {
-                            drawRoundRect(
-                                color = shapeTintB,
-                                topLeft = Offset(-w * 0.18f, h * 0.40f),
-                                size = Size(w * 0.58f, w * 0.46f),
-                                cornerRadius = CornerRadius(160f, 160f),
-                            )
-                        }
-                        rotate(degrees = slow * 0.8f, pivot = Offset(w * 0.80f, h * 0.84f)) {
-                            drawRoundRect(
-                                color = shapeTintA,
-                                topLeft = Offset(w * 0.48f, h * 0.70f),
-                                size = Size(w * 0.65f, w * 0.48f),
-                                cornerRadius = CornerRadius(180f, 180f),
-                            )
-                        }
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(size.width * 0.08f, size.height * 0.2f),
+                            size = Size(size.width * 0.84f, size.height * 0.6f),
+                            cornerRadius = CornerRadius(120f, 120f),
+                        )
                     }
                 }
             },

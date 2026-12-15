@@ -82,6 +82,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Uses local debug keystore when no release keystore is configured so optimized APKs can be tested locally.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

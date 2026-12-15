@@ -69,16 +69,37 @@ fun ToolsFeatureScreen(
     connectedAccount: ConnectedCloudAccount? = null,
     onOpenAccountAuth: () -> Unit = {},
 ) {
-    val savedEstimates by deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList())
-    val savedTrades by deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList())
-    val debts by deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList())
-    val repayments by deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList())
-    val schedules by deps.debtRepository.observeSchedules(workspaceId).collectAsState(initial = emptyMap())
     var selectedTab by remember { mutableStateOf(ToolsTab.PRINT_ESTIMATOR) }
     var elapsedPeriodsPreview by remember { mutableStateOf(1) }
     var showAddDebt by remember { mutableStateOf(false) }
     var repayTarget by remember { mutableStateOf<DebtRecord?>(null) }
     val scope = rememberCoroutineScope()
+
+    val savedEstimates = if (selectedTab == ToolsTab.PRINT_ESTIMATOR) {
+        deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
+    val savedTrades = if (selectedTab == ToolsTab.TRADE_EVALUATOR) {
+        deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
+    val debts = if (selectedTab == ToolsTab.OWED_INTEREST) {
+        deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
+    val repayments = if (selectedTab == ToolsTab.OWED_INTEREST) {
+        deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
+    val schedules = if (selectedTab == ToolsTab.OWED_INTEREST) {
+        deps.debtRepository.observeSchedules(workspaceId).collectAsState(initial = emptyMap()).value
+    } else {
+        emptyMap()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -267,24 +288,26 @@ private fun PrintEstimatorCalculatorCard(
     var failureModel by remember { mutableStateOf(FailureModel.ADDED_WASTE_PCT) }
     var pricingMode by remember { mutableStateOf(PricingMode.TARGET_MARKUP) }
 
-    val computed = runCatching {
-        val input = PrintEstimateInput(
-            title = title,
-            currency = currency,
-            spoolWeightGrams = DecimalAmount.parse("1000"),
-            spoolPrice = Money.parse(spoolPriceStr, currency),
-            estimatedGrams = DecimalAmount.parse(gramsStr),
-            printDurationMinutes = minutesStr.toIntOrNull() ?: 0,
-            powerWatts = DecimalAmount.parse("200"),
-            electricityPricePerKwh = DecimalAmount.parse("0.20"),
-            wearCostPerHour = Money.parse("0.50", currency),
-            failureModel = failureModel,
-            failureRateBps = 1000L,
-            pricingMode = pricingMode,
-            targetRateBps = 4000L,
-        )
-        input to PrintCostCalculator.calculate(input)
-    }.getOrNull()
+    val computed = remember(title, currency, spoolPriceStr, gramsStr, minutesStr, failureModel, pricingMode) {
+        runCatching {
+            val input = PrintEstimateInput(
+                title = title,
+                currency = currency,
+                spoolWeightGrams = DecimalAmount.parse("1000"),
+                spoolPrice = Money.parse(spoolPriceStr, currency),
+                estimatedGrams = DecimalAmount.parse(gramsStr),
+                printDurationMinutes = minutesStr.toIntOrNull() ?: 0,
+                powerWatts = DecimalAmount.parse("200"),
+                electricityPricePerKwh = DecimalAmount.parse("0.20"),
+                wearCostPerHour = Money.parse("0.50", currency),
+                failureModel = failureModel,
+                failureRateBps = 1000L,
+                pricingMode = pricingMode,
+                targetRateBps = 4000L,
+            )
+            input to PrintCostCalculator.calculate(input)
+        }.getOrNull()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         computed?.let { (_, res) -> PrintEstimateHeroRow(res) }

@@ -219,8 +219,8 @@ private fun LazyListScope.accountsTabItems(
             )
         }
     } else {
-        items(accounts, key = { it.id }) { account ->
-            val rec = LedgerAccountingEngine.reconcileAccount(account, transactions)
+        items(reconciled, key = { it.account.id }) { rec ->
+            val account = rec.account
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.AccountBalance,
                 title = account.name,
