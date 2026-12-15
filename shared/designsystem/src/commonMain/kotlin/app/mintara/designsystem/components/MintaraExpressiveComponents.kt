@@ -10,7 +10,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -73,11 +73,11 @@ fun MintaraScallopBadge(
     lobes: Int = 12,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val rotation = if (reducedMotion) {
-        0f
+    val rotationState = if (reducedMotion) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     } else {
         val transition = rememberInfiniteTransition(label = "scallop_spin")
-        val angle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -86,33 +86,29 @@ fun MintaraScallopBadge(
             ),
             label = "scallop_angle",
         )
-        angle
     }
 
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val baseR = (minOf(cx, cy) - 5.dp.toPx()) * 0.88f
-            val amp = baseR * 0.115f
-            val path = Path()
-            val steps = 180
-            for (i in 0..steps) {
-                val theta = (2.0 * PI * i) / steps
-                val r = baseR + amp * cos(lobes * theta).toFloat()
-                val x = cx + r * cos(theta).toFloat()
-                val y = cy + r * sin(theta).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            rotate(degrees = rotation) {
-                drawPath(path = path, color = fillColor)
-                drawPath(path = path, color = strokeColor, style = Stroke(width = 3.5.dp.toPx()))
-            }
-        }
+        Spacer(
+            modifier = Modifier
+                .size(size)
+                .drawWithCache {
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val baseR = (minOf(cx, cy) - 5.dp.toPx()) * 0.88f
+                    val cachedPath = buildScallopPath(Offset(cx, cy), baseR, lobes, 0.115f, steps = 120)
+                    val stroke = Stroke(width = 3.5.dp.toPx())
+                    onDrawBehind {
+                        rotate(degrees = rotationState.value) {
+                            drawPath(path = cachedPath, color = fillColor)
+                            drawPath(path = cachedPath, color = strokeColor, style = stroke)
+                        }
+                    }
+                },
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = primaryText,
@@ -342,7 +338,8 @@ fun MintaraExpressiveBarChart(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val maxHeight = 120.dp
-    val peakIndex = fractions.indices.maxByOrNull { fractions[it] } ?: -1
+    val maxFraction = fractions.maxOrNull() ?: 0f
+    val peakIndex = if (maxFraction > 0f) fractions.indices.maxByOrNull { fractions[it] } ?: -1 else -1
 
     Row(
         modifier = modifier.fillMaxWidth().padding(top = MintaraSpacing.md),
@@ -350,9 +347,10 @@ fun MintaraExpressiveBarChart(
         verticalAlignment = Alignment.Bottom,
     ) {
         labels.indices.forEach { idx ->
-            val raw = fractions.getOrElse(idx) { 0f }.coerceIn(0.10f, 1f)
+            val actual = fractions.getOrElse(idx) { 0f }.coerceIn(0f, 1f)
+            val visual = if (actual <= 0f) 0.08f else actual.coerceIn(0.18f, 1f)
             val animated by animateFloatAsState(
-                targetValue = raw,
+                targetValue = visual,
                 animationSpec = if (reducedMotion) {
                     tween(0)
                 } else {
@@ -360,7 +358,7 @@ fun MintaraExpressiveBarChart(
                 },
                 label = "bar_$idx",
             )
-            val isPeak = idx == peakIndex && raw > 0.25f
+            val isPeak = idx == peakIndex && actual > 0f
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -371,26 +369,26 @@ fun MintaraExpressiveBarChart(
                         .fillMaxWidth()
                         .height(maxHeight * animated)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(if (isPeak) barColor else barColor.copy(alpha = 0.28f)),
+                        .background(
+                            when {
+                                isPeak -> barColor
+                                actual > 0f -> barColor.copy(alpha = 0.42f)
+                                else -> barColor.copy(alpha = 0.14f)
+                            },
+                        ),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     if (isPeak) {
-                        Canvas(modifier = Modifier.padding(top = 6.dp).size(18.dp)) {
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val rBase = size.minDimension * 0.42f
-                            val amp = rBase * 0.16f
-                            val p = Path()
-                            for (s in 0..90) {
-                                val t = (2.0 * PI * s) / 90
-                                val r = rBase + amp * cos(12 * t).toFloat()
-                                val x = cx + r * cos(t).toFloat()
-                                val y = cy + r * sin(t).toFloat()
-                                if (s == 0) p.moveTo(x, y) else p.lineTo(x, y)
-                            }
-                            p.close()
-                            drawPath(p, color = peakMarkerColor)
-                        }
+                        Spacer(
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .size(18.dp)
+                                .drawWithCache {
+                                    val c = Offset(size.width / 2f, size.height / 2f)
+                                    val p = buildScallopPath(c, size.minDimension * 0.42f, 12, 0.16f, steps = 64)
+                                    onDrawBehind { drawPath(p, color = peakMarkerColor) }
+                                },
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -492,11 +490,38 @@ fun MintaraAmbientBackground(
     content: @Composable () -> Unit,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val angleSlow = if (reducedMotion || style == AmbientShapeStyle.OFF) {
-        18f
+    val shapeTintA = MaterialTheme.colorScheme.primary.copy(alpha = 0.055f)
+    val shapeTintB = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (style != AmbientShapeStyle.OFF) {
+            AmbientShapesLayer(
+                style = style,
+                reducedMotion = reducedMotion,
+                shapeTintA = shapeTintA,
+                shapeTintB = shapeTintB,
+            )
+        }
+        content()
+    }
+}
+
+/**
+ * Isolated draw-only ambient layer: caches geometry in [drawWithCache] and reads animation
+ * state exclusively inside [onDrawBehind] so parent content NEVER recomposes on animation ticks.
+ */
+@Composable
+private fun AmbientShapesLayer(
+    style: AmbientShapeStyle,
+    reducedMotion: Boolean,
+    shapeTintA: Color,
+    shapeTintB: Color,
+) {
+    val angleSlowState = if (reducedMotion) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(18f) }
     } else {
         val transition = rememberInfiniteTransition(label = "ambient_bg_1")
-        val a by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -505,13 +530,12 @@ fun MintaraAmbientBackground(
             ),
             label = "angle_slow",
         )
-        a
     }
-    val angleReverse = if (reducedMotion || style == AmbientShapeStyle.OFF) {
-        -24f
+    val angleReverseState = if (reducedMotion) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(-24f) }
     } else {
         val transition = rememberInfiniteTransition(label = "ambient_bg_2")
-        val a by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 360f,
             targetValue = 0f,
             animationSpec = infiniteRepeatable(
@@ -520,64 +544,71 @@ fun MintaraAmbientBackground(
             ),
             label = "angle_rev",
         )
-        a
     }
 
-    val shapeTintA = MaterialTheme.colorScheme.primary.copy(alpha = 0.055f)
-    val shapeTintB = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
-
-    Box(modifier = modifier.fillMaxSize()) {
-        if (style != AmbientShapeStyle.OFF) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
                 val w = size.width
                 val h = size.height
-                if (style == AmbientShapeStyle.SCALLOPS) {
-                    drawAmbientScallop(Offset(w * 0.88f, h * 0.14f), w * 0.42f, 12, angleSlow, shapeTintA)
-                    drawAmbientScallop(Offset(w * 0.10f, h * 0.48f), w * 0.36f, 10, angleReverse, shapeTintB)
-                    drawAmbientScallop(Offset(w * 0.84f, h * 0.82f), w * 0.46f, 14, angleSlow * 0.7f, shapeTintA)
-                    drawAmbientScallop(Offset(w * 0.22f, h * 0.88f), w * 0.24f, 8, angleReverse * 1.2f, shapeTintB)
-                } else {
-                    rotate(degrees = angleSlow, pivot = Offset(w * 0.85f, h * 0.18f)) {
-                        drawRoundRect(
-                            color = shapeTintA,
-                            topLeft = Offset(w * 0.55f, h * 0.02f),
-                            size = Size(w * 0.62f, w * 0.44f),
-                            cornerRadius = CornerRadius(140f, 140f),
-                        )
-                    }
-                    rotate(degrees = angleReverse, pivot = Offset(w * 0.12f, h * 0.54f)) {
-                        drawRoundRect(
-                            color = shapeTintB,
-                            topLeft = Offset(-w * 0.18f, h * 0.40f),
-                            size = Size(w * 0.58f, w * 0.46f),
-                            cornerRadius = CornerRadius(160f, 160f),
-                        )
-                    }
-                    rotate(degrees = angleSlow * 0.8f, pivot = Offset(w * 0.80f, h * 0.84f)) {
-                        drawRoundRect(
-                            color = shapeTintA,
-                            topLeft = Offset(w * 0.48f, h * 0.70f),
-                            size = Size(w * 0.65f, w * 0.48f),
-                            cornerRadius = CornerRadius(180f, 180f),
-                        )
+                val c1 = Offset(w * 0.88f, h * 0.14f)
+                val c2 = Offset(w * 0.10f, h * 0.48f)
+                val c3 = Offset(w * 0.84f, h * 0.82f)
+                val c4 = Offset(w * 0.22f, h * 0.88f)
+                val p1 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c1, w * 0.42f, 12, 0.11f, 96) else null
+                val p2 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c2, w * 0.36f, 10, 0.11f, 96) else null
+                val p3 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c3, w * 0.46f, 14, 0.11f, 96) else null
+                val p4 = if (style == AmbientShapeStyle.SCALLOPS) buildScallopPath(c4, w * 0.24f, 8, 0.11f, 72) else null
+
+                onDrawBehind {
+                    val slow = angleSlowState.value
+                    val rev = angleReverseState.value
+                    if (style == AmbientShapeStyle.SCALLOPS) {
+                        p1?.let { rotate(degrees = slow, pivot = c1) { drawPath(it, color = shapeTintA) } }
+                        p2?.let { rotate(degrees = rev, pivot = c2) { drawPath(it, color = shapeTintB) } }
+                        p3?.let { rotate(degrees = slow * 0.7f, pivot = c3) { drawPath(it, color = shapeTintA) } }
+                        p4?.let { rotate(degrees = rev * 1.2f, pivot = c4) { drawPath(it, color = shapeTintB) } }
+                    } else {
+                        rotate(degrees = slow, pivot = Offset(w * 0.85f, h * 0.18f)) {
+                            drawRoundRect(
+                                color = shapeTintA,
+                                topLeft = Offset(w * 0.55f, h * 0.02f),
+                                size = Size(w * 0.62f, w * 0.44f),
+                                cornerRadius = CornerRadius(140f, 140f),
+                            )
+                        }
+                        rotate(degrees = rev, pivot = Offset(w * 0.12f, h * 0.54f)) {
+                            drawRoundRect(
+                                color = shapeTintB,
+                                topLeft = Offset(-w * 0.18f, h * 0.40f),
+                                size = Size(w * 0.58f, w * 0.46f),
+                                cornerRadius = CornerRadius(160f, 160f),
+                            )
+                        }
+                        rotate(degrees = slow * 0.8f, pivot = Offset(w * 0.80f, h * 0.84f)) {
+                            drawRoundRect(
+                                color = shapeTintA,
+                                topLeft = Offset(w * 0.48f, h * 0.70f),
+                                size = Size(w * 0.65f, w * 0.48f),
+                                cornerRadius = CornerRadius(180f, 180f),
+                            )
+                        }
                     }
                 }
-            }
-        }
-        content()
-    }
+            },
+    )
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAmbientScallop(
+private fun buildScallopPath(
     center: Offset,
     radius: Float,
     lobes: Int,
-    rotationDegrees: Float,
-    color: Color,
-) {
-    val amp = radius * 0.11f
+    amplitudeRatio: Float,
+    steps: Int,
+): Path {
+    val amp = radius * amplitudeRatio
     val path = Path()
-    val steps = 140
     for (i in 0..steps) {
         val theta = (2.0 * PI * i) / steps
         val r = radius + amp * cos(lobes * theta).toFloat()
@@ -586,7 +617,5 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAmbientScallop(
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     path.close()
-    rotate(degrees = rotationDegrees, pivot = center) {
-        drawPath(path = path, color = color)
-    }
+    return path
 }

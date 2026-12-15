@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,10 +46,28 @@ import app.mintara.domain.trades.TradeVerdict
 internal fun LazyListScope.tradeEvaluatorTabItems(
     workspaceId: String,
     savedTrades: List<SavedTradeEvaluation>,
+    connectedAccount: ConnectedCloudAccount? = null,
+    onOpenAccountAuth: () -> Unit = {},
     onSaveTrade: (SavedTradeEvaluation, List<TradeItemInput>) -> Unit,
 ) {
     item {
         TradeEvaluatorCard(workspaceId = workspaceId, onSaveTrade = onSaveTrade)
+    }
+    if (connectedAccount != null) {
+        item {
+            val aiEnabled = connectedAccount.limits.aiTradeEstimationEnabled
+            MintaraGroupedCardRow(
+                icon = if (aiEnabled) Icons.Outlined.AutoAwesome else Icons.Outlined.Lock,
+                title = if (aiEnabled) "AI Product Price Estimation (Active)" else "AI Product Price Estimation",
+                subtitle = if (aiEnabled) {
+                    "Unlocked on ${connectedAccount.limits.tierName} • Server endpoint /v1/trade/ai-estimate"
+                } else {
+                    "Locked on Free plan • Upgrade to Pro (Monthly/Yearly) or Self-Hosted"
+                },
+                position = GroupPosition.SINGLE,
+                onClick = onOpenAccountAuth,
+            )
+        }
     }
     if (savedTrades.isNotEmpty()) {
         item { MintaraSectionHeader(title = "Saved Trade Evaluations") }

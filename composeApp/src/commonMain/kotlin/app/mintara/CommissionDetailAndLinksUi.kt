@@ -60,12 +60,14 @@ import kotlinx.coroutines.launch
 
 internal fun LazyListScope.commissionLinksTabItems(
     links: List<LocalCommissionLink>,
-    backendBaseUrl: String?,
+    connectedAccount: ConnectedCloudAccount,
     onCreateLink: () -> Unit,
     onCopyLink: (String) -> Unit,
     onRevokeLink: (String) -> Unit,
 ) {
     val activeCount = links.count { it.isActive }
+    val limits = connectedAccount.limits
+    val canCreateMore = activeCount < limits.maxRequestLinks
     item {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -73,16 +75,16 @@ internal fun LazyListScope.commissionLinksTabItems(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MintaraBentoTile(
-                valueText = if (backendBaseUrl != null) "Online" else "Local",
+                valueText = limits.tierName,
                 label = "Commission Links",
-                subtitle = if (backendBaseUrl != null) "Live public form active" else "Connect Cloud/Self-Host for remote inbox",
+                subtitle = "Max ${limits.maxCommissionsPerLink} commissions/link • ${limits.maxStorageMb} MB",
                 containerColor = Color(0xFF5D1384),
                 contentColor = Color(0xFFF7D8FF),
                 minHeight = 140.dp,
                 modifier = Modifier.weight(1f),
             )
             MintaraScallopBadge(
-                primaryText = activeCount.toString(),
+                primaryText = "$activeCount/${limits.maxRequestLinks}",
                 secondaryText = "Active",
                 size = 136.dp,
                 lobes = 12,
@@ -92,16 +94,17 @@ internal fun LazyListScope.commissionLinksTabItems(
     item {
         MintaraCard {
             Text(
-                text = "How commission links work",
+                text = "Connected: ${connectedAccount.email}",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (backendBaseUrl != null) {
-                    "Share any active link below so clients can submit requests, materials, notes, and contact info."
+                text = if (limits.commissionImagesEnabled) {
+                    "Share links below (up to ${limits.maxRequestLinks} active, ${limits.maxCommissionsPerLink} commissions/link). " +
+                        "Commission images & ${limits.maxMessageChars}-char messages are unlocked."
                 } else {
-                    "You can generate 256-bit revocable request links right now. To receive live submissions over the " +
-                        "internet, connect Mintara Cloud or your own Self-Hosted server in Settings."
+                    "Free plan allows up to ${limits.maxRequestLinks} links, ${limits.maxCommissionsPerLink} commissions/link, " +
+                        "and ${limits.maxMessageChars}-char messages. Upgrade to Pro or Self-Hosted for 50 links, 200/link & images."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -119,7 +122,7 @@ internal fun LazyListScope.commissionLinksTabItems(
         items(links, key = { it.id }) { link ->
             CommissionLinkCard(
                 link = link,
-                backendBaseUrl = backendBaseUrl,
+                backendBaseUrl = connectedAccount.apiBaseUrl,
                 onCopyLink = onCopyLink,
                 onRevokeLink = onRevokeLink,
             )
@@ -127,8 +130,13 @@ internal fun LazyListScope.commissionLinksTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Create Commission Link",
+            label = if (canCreateMore) {
+                "Create Commission Link"
+            } else {
+                "Limit Reached (${limits.maxRequestLinks}/${limits.maxRequestLinks})"
+            },
             icon = Icons.Outlined.AddLink,
+            enabled = canCreateMore,
             onClick = onCreateLink,
         )
     }
@@ -220,6 +228,7 @@ internal fun CommissionManageAndChatDialog(
     workspaceId: String,
     commission: Commission,
     deps: MintaraDependencies,
+    connectedAccount: ConnectedCloudAccount? = null,
     onDismiss: () -> Unit,
 ) {
     val messages by deps.commissionRepository
@@ -229,6 +238,8 @@ internal fun CommissionManageAndChatDialog(
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var senderRole by remember { mutableStateOf("MAKER") }
+    val maxChars = connectedAccount?.limits?.maxMessageChars ?: 200
+    val imagesEnabled = connectedAccount?.limits?.commissionImagesEnabled == true
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -264,11 +275,13 @@ internal fun CommissionManageAndChatDialog(
                     messages = messages,
                     senderRole = senderRole,
                     draft = draft,
+                    maxChars = maxChars,
+                    imagesEnabled = imagesEnabled,
                     onSenderChange = { senderRole = it },
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it.take(maxChars) },
                     onSend = {
                         if (draft.isNotBlank()) {
-                            val text = draft
+                            val text = draft.take(maxChars)
                             draft = ""
                             scope.launch {
                                 deps.commissionRepository.sendMessage(
@@ -319,12 +332,18 @@ private fun CommissionChatSection(
     messages: List<CommissionMessage>,
     senderRole: String,
     draft: String,
+    maxChars: Int,
+    imagesEnabled: Boolean,
     onSenderChange: (String) -> Unit,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Client chat & notes (${messages.size})", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Client chat (${messages.size}) • ${draft.length}/$maxChars chars" +
+                if (imagesEnabled) " • Images ON" else "",
+            style = MaterialTheme.typography.labelLarge,
+        )
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -1,5 +1,6 @@
 package app.mintara
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -29,10 +30,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
@@ -87,11 +91,13 @@ import app.mintara.designsystem.theme.MintaraTheme
 import app.mintara.designsystem.theme.MintaraThemeSettings
 import app.mintara.designsystem.theme.ThemeMode
 import app.mintara.domain.finance.LedgerAccountingEngine
+import app.mintara.domain.model.BackendConnection
 import app.mintara.domain.model.Budget
 import app.mintara.domain.model.Category
 import app.mintara.domain.model.FinancialAccount
 import app.mintara.domain.model.LedgerTransaction
 import app.mintara.domain.model.LocalWorkspace
+import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.subscriptions.Subscription
 import app.mintara.domain.subscriptions.SubscriptionCandidate
 import kotlinx.coroutines.launch
@@ -127,6 +133,8 @@ fun MintaraApp(deps: MintaraDependencies) {
     var currentDestination by remember { mutableStateOf(MintaraDestination.HOME) }
     var privacyMode by remember { mutableStateOf(false) }
     var ambientStyle by remember { mutableStateOf(AmbientShapeStyle.SCALLOPS) }
+    var connectedAccount by remember { mutableStateOf<ConnectedCloudAccount?>(null) }
+    var showAccountDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(deps) {
@@ -157,13 +165,7 @@ fun MintaraApp(deps: MintaraDependencies) {
             return@MintaraTheme
         }
 
-        val accounts by deps.financeRepository.observeAccounts(activeWs.id).collectAsState(initial = emptyList())
-        val categories by deps.financeRepository.observeCategories(activeWs.id).collectAsState(initial = emptyList())
-        val transactions by deps.financeRepository.observeTransactions(activeWs.id).collectAsState(initial = emptyList())
-        val budgets by deps.financeRepository.observeBudgets(activeWs.id).collectAsState(initial = emptyList())
-        val subscriptions by deps.subscriptionRepository.observeSubscriptions(activeWs.id).collectAsState(initial = emptyList())
-        val candidates by deps.subscriptionRepository.observePendingCandidates(activeWs.id).collectAsState(initial = emptyList())
-
+        val financeState = rememberWorkspaceFinanceState(activeWs, deps)
         val onThemeChange: (MintaraThemeSettings) -> Unit = { updated ->
             scope.launch {
                 deps.workspaceRepository.updatePreferences(
@@ -177,31 +179,27 @@ fun MintaraApp(deps: MintaraDependencies) {
                 )
             }
         }
-
-        val financeState = WorkspaceFinanceState(
-            workspace = activeWs,
-            accounts = accounts,
-            categories = categories,
-            transactions = transactions,
-            budgets = budgets,
-            subscriptions = subscriptions,
-            subscriptionCandidates = candidates,
-        )
-
+        val onSignOut: () -> Unit = {
+            connectedAccount = null
+            scope.launch { deps.backendRepository.disconnectToLocalOnly(activeWs.id, MintaraClock.nowEpochMillis()) }
+        }
         val appearance = AppearanceHostState(
             themeSettings = themeSettings,
             privacyMode = privacyMode,
             ambientStyle = ambientStyle,
+            connectedAccount = connectedAccount,
             onAmbientStyleChange = { ambientStyle = it },
             onTogglePrivacy = { privacyMode = !privacyMode },
             onThemeSettingsChange = onThemeChange,
+            onOpenAccountAuth = { showAccountDialog = true },
+            onSignOut = onSignOut,
         )
 
         AdaptiveAppScaffold(
             currentDestination = currentDestination,
             onNavigate = { currentDestination = it },
         ) { modifier ->
-            MintaraAmbientBackground(style = ambientStyle, modifier = modifier) {
+            Box(modifier = modifier.fillMaxSize()) {
                 MintaraDestinationHost(
                     destination = currentDestination,
                     financeState = financeState,
@@ -211,6 +209,55 @@ fun MintaraApp(deps: MintaraDependencies) {
                 )
             }
         }
+
+        if (showAccountDialog) {
+            CloudAccountAuthDialog(
+                connectedAccount = connectedAccount,
+                onDismiss = { showAccountDialog = false },
+                onAuthenticated = { account ->
+                    connectedAccount = account
+                    scope.launch {
+                        deps.backendRepository.connectRemoteBackend(account.toBackendConnection(activeWs.id))
+                    }
+                },
+                onSignOut = onSignOut,
+            )
+        }
+    }
+}
+
+private fun ConnectedCloudAccount.toBackendConnection(workspaceId: String): BackendConnection =
+    BackendConnection(
+        workspaceId = workspaceId,
+        mode = backendMode,
+        baseUrl = apiBaseUrl,
+        serverFingerprint = null,
+        lastSyncAtUtc = null,
+        status = "CONNECTED",
+        updatedAtUtc = MintaraClock.nowEpochMillis(),
+    )
+
+@Composable
+private fun rememberWorkspaceFinanceState(
+    activeWs: LocalWorkspace,
+    deps: MintaraDependencies,
+): WorkspaceFinanceState {
+    val accounts by deps.financeRepository.observeAccounts(activeWs.id).collectAsState(initial = emptyList())
+    val categories by deps.financeRepository.observeCategories(activeWs.id).collectAsState(initial = emptyList())
+    val transactions by deps.financeRepository.observeTransactions(activeWs.id).collectAsState(initial = emptyList())
+    val budgets by deps.financeRepository.observeBudgets(activeWs.id).collectAsState(initial = emptyList())
+    val subscriptions by deps.subscriptionRepository.observeSubscriptions(activeWs.id).collectAsState(initial = emptyList())
+    val candidates by deps.subscriptionRepository.observePendingCandidates(activeWs.id).collectAsState(initial = emptyList())
+    return remember(activeWs, accounts, categories, transactions, budgets, subscriptions, candidates) {
+        WorkspaceFinanceState(
+            workspace = activeWs,
+            accounts = accounts,
+            categories = categories,
+            transactions = transactions,
+            budgets = budgets,
+            subscriptions = subscriptions,
+            subscriptionCandidates = candidates,
+        )
     }
 }
 
@@ -333,9 +380,12 @@ private data class AppearanceHostState(
     val themeSettings: MintaraThemeSettings,
     val privacyMode: Boolean,
     val ambientStyle: AmbientShapeStyle,
+    val connectedAccount: ConnectedCloudAccount?,
     val onAmbientStyleChange: (AmbientShapeStyle) -> Unit,
     val onTogglePrivacy: () -> Unit,
     val onThemeSettingsChange: (MintaraThemeSettings) -> Unit,
+    val onOpenAccountAuth: () -> Unit,
+    val onSignOut: () -> Unit,
 )
 
 @Composable
@@ -353,12 +403,16 @@ private fun MintaraDestinationHost(
         modifier = Modifier.fillMaxSize(),
     ) { target ->
         when (target) {
-            MintaraDestination.HOME -> DashboardScreen(
-                state = financeState,
-                privacyMode = appearance.privacyMode,
-                onTogglePrivacy = appearance.onTogglePrivacy,
-                onNavigate = onNavigate,
-            )
+            MintaraDestination.HOME -> MintaraAmbientBackground(style = appearance.ambientStyle) {
+                DashboardScreen(
+                    state = financeState,
+                    privacyMode = appearance.privacyMode,
+                    connectedAccount = appearance.connectedAccount,
+                    onTogglePrivacy = appearance.onTogglePrivacy,
+                    onOpenAccountAuth = appearance.onOpenAccountAuth,
+                    onNavigate = onNavigate,
+                )
+            }
             MintaraDestination.MONEY -> MoneyFeatureScreen(
                 state = financeState,
                 repository = deps.financeRepository,
@@ -367,18 +421,17 @@ private fun MintaraDestinationHost(
             MintaraDestination.WORK -> WorkFeatureScreen(
                 workspaceId = financeState.workspace.id,
                 deps = deps,
+                connectedAccount = appearance.connectedAccount,
+                onOpenAccountAuth = appearance.onOpenAccountAuth,
             )
             MintaraDestination.TOOLS -> ToolsFeatureScreen(
                 workspaceId = financeState.workspace.id,
                 deps = deps,
+                connectedAccount = appearance.connectedAccount,
+                onOpenAccountAuth = appearance.onOpenAccountAuth,
             )
             MintaraDestination.SETTINGS -> SettingsShellScreen(
-                settings = appearance.themeSettings,
-                privacyMode = appearance.privacyMode,
-                ambientStyle = appearance.ambientStyle,
-                onAmbientStyleChange = appearance.onAmbientStyleChange,
-                onTogglePrivacy = appearance.onTogglePrivacy,
-                onSettingsChange = appearance.onThemeSettingsChange,
+                appearance = appearance,
             )
         }
     }
@@ -388,16 +441,24 @@ private fun MintaraDestinationHost(
 private fun DashboardScreen(
     state: WorkspaceFinanceState,
     privacyMode: Boolean,
+    connectedAccount: ConnectedCloudAccount?,
     onTogglePrivacy: () -> Unit,
+    onOpenAccountAuth: () -> Unit,
     onNavigate: (MintaraDestination) -> Unit,
 ) {
-    val reconciled = state.accounts.map { LedgerAccountingEngine.reconcileAccount(it, state.transactions) }
-    val balancesByCurrency = LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
-    val periodSummaries = LedgerAccountingEngine.summarizePeriodByCurrency(
-        transactions = state.transactions,
-        startUtcInclusive = 0L,
-        endUtcInclusive = Long.MAX_VALUE,
-    )
+    val reconciled = remember(state.accounts, state.transactions) {
+        state.accounts.map { LedgerAccountingEngine.reconcileAccount(it, state.transactions) }
+    }
+    val balancesByCurrency = remember(reconciled) {
+        LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
+    }
+    val periodSummaries = remember(state.transactions) {
+        LedgerAccountingEngine.summarizePeriodByCurrency(
+            transactions = state.transactions,
+            startUtcInclusive = 0L,
+            endUtcInclusive = Long.MAX_VALUE,
+        )
+    }
     fun mask(value: String): String = if (privacyMode) "••••" else value
 
     LazyColumn(
@@ -408,7 +469,9 @@ private fun DashboardScreen(
         item {
             DashboardTopBrandBar(
                 privacyMode = privacyMode,
+                isSignedIn = connectedAccount != null,
                 onTogglePrivacy = onTogglePrivacy,
+                onOpenAccountAuth = onOpenAccountAuth,
                 onOpenSettings = { onNavigate(MintaraDestination.SETTINGS) },
             )
         }
@@ -446,33 +509,19 @@ private fun DashboardScreen(
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                MintaraBentoTile(
-                    valueText = state.budgets.size.toString(),
-                    label = "Budgets",
-                    subtitle = "${state.subscriptions.size} recurring",
-                    containerColor = Color(0xFF064C8C),
-                    contentColor = Color(0xFFEAF4FF),
-                    minHeight = 140.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(MintaraDestination.MONEY) },
-                )
-                MintaraBentoTile(
-                    valueText = "Work",
-                    label = "Commissions",
-                    subtitle = "Links, chat & status",
-                    containerColor = Color(0xFF8B3100),
-                    contentColor = Color(0xFFFFEDE4),
-                    minHeight = 140.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(MintaraDestination.WORK) },
-                )
-            }
+            DashboardQuickBentoRow(
+                budgetsCount = state.budgets.size,
+                subscriptionsCount = state.subscriptions.size,
+                isSignedIn = connectedAccount != null,
+                onNavigate = onNavigate,
+            )
         }
-        item { DashboardActivityPulseCard(transactionCount = state.transactions.size) }
+        item {
+            DashboardActivityPulseCard(
+                transactions = state.transactions,
+                onOpenMoney = { onNavigate(MintaraDestination.MONEY) },
+            )
+        }
         item {
             MintaraExpressiveCtaButton(
                 label = if (state.accounts.isEmpty()) "Add First Local Account" else "Open Ledger & Accounts",
@@ -484,30 +533,144 @@ private fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardActivityPulseCard(transactionCount: Int) {
-    MintaraCard {
-        Text(
-            text = "Activity pulse",
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+private fun DashboardQuickBentoRow(
+    budgetsCount: Int,
+    subscriptionsCount: Int,
+    isSignedIn: Boolean,
+    onNavigate: (MintaraDestination) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MintaraBentoTile(
+            valueText = budgetsCount.toString(),
+            label = "Budgets",
+            subtitle = "$subscriptionsCount recurring",
+            containerColor = Color(0xFF064C8C),
+            contentColor = Color(0xFFEAF4FF),
+            minHeight = 140.dp,
+            modifier = Modifier.weight(1f),
+            onClick = { onNavigate(MintaraDestination.MONEY) },
         )
-        Text(
-            text = "Week to date • $transactionCount local ledger entries",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        MintaraBentoTile(
+            valueText = "Work",
+            label = "Commissions",
+            subtitle = if (isSignedIn) "Links, chat & status" else "Local commissions",
+            containerColor = Color(0xFF8B3100),
+            contentColor = Color(0xFFFFEDE4),
+            minHeight = 140.dp,
+            modifier = Modifier.weight(1f),
+            onClick = { onNavigate(MintaraDestination.WORK) },
         )
-        val count = transactionCount.coerceAtLeast(1)
+    }
+}
+
+private data class DailyActivityBucket(
+    val label: String,
+    val totalCount: Int,
+    val incomeCount: Int,
+    val expenseCount: Int,
+)
+
+@Composable
+private fun DashboardActivityPulseCard(
+    transactions: List<LedgerTransaction>,
+    onOpenMoney: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val buckets = remember(transactions) {
+        val msPerDay = 86_400_000L
+        val todayDay = MintaraClock.nowEpochMillis() / msPerDay
+        val shortLabels = listOf("-6d", "-5d", "-4d", "-3d", "-2d", "Yest", "Today")
+        (6 downTo 0).mapIndexed { index, daysAgo ->
+            val targetDay = todayDay - daysAgo
+            val dayTxs = transactions.filter { (it.occurredAtUtc / msPerDay) == targetDay }
+            DailyActivityBucket(
+                label = shortLabels[index],
+                totalCount = dayTxs.size,
+                incomeCount = dayTxs.count { it.kind == TransactionKind.INCOME },
+                expenseCount = dayTxs.count { it.kind == TransactionKind.EXPENSE },
+            )
+        }
+    }
+    val weekTotal = remember(buckets) { buckets.sumOf { it.totalCount } }
+    val maxDayCount = remember(buckets) { buckets.maxOfOrNull { it.totalCount } ?: 0 }
+    val fractions = remember(buckets, maxDayCount) {
+        if (maxDayCount == 0) {
+            List(buckets.size) { 0f }
+        } else {
+            buckets.map { it.totalCount.toFloat() / maxDayCount.toFloat() }
+        }
+    }
+
+    MintaraCard(
+        modifier = Modifier
+            .clip(RoundedCornerShape(28.dp))
+            .clickable { expanded = !expanded },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Activity pulse",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (weekTotal == 0) {
+                        "Last 7 days • 0 entries (tap to expand)"
+                    } else {
+                        "Last 7 days • $weekTotal recorded entry(s) (tap to expand)"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "Collapse activity pulse" else "Expand activity pulse",
+            )
+        }
         MintaraExpressiveBarChart(
-            labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-            fractions = listOf(
-                0.22f,
-                (transactionCount.toFloat() / (count + 1)).coerceIn(0.35f, 1f),
-                0.38f,
-                0.28f,
-                0.62f,
-                0.34f,
-                0.22f,
-            ),
+            labels = buckets.map { it.label },
+            fractions = fractions,
         )
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (weekTotal == 0) {
+                    Text(
+                        text = "No transactions recorded in the last 7 days. Add an account and log an entry to track real daily activity.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    MintaraExpressiveCtaButton(
+                        label = "Log First Entry",
+                        icon = Icons.Outlined.Add,
+                        onClick = onOpenMoney,
+                    )
+                } else {
+                    buckets.reversed().forEach { day ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(day.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            Text(
+                                "${day.totalCount} total (${day.incomeCount} in • ${day.expenseCount} out)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -572,7 +735,9 @@ private fun DashboardHeroBalanceCard(
 @Composable
 private fun DashboardTopBrandBar(
     privacyMode: Boolean,
+    isSignedIn: Boolean,
     onTogglePrivacy: () -> Unit,
+    onOpenAccountAuth: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -588,7 +753,6 @@ private fun DashboardTopBrandBar(
                 modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Crisp solid white circular backing so transparent parts & dark arrows pop in any theme
                 Box(
                     modifier = Modifier
                         .size(34.dp)
@@ -611,6 +775,21 @@ private fun DashboardTopBrandBar(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = if (isSignedIn) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+            ) {
+                IconButton(onClick = onOpenAccountAuth) {
+                    Icon(
+                        imageVector = if (isSignedIn) Icons.Outlined.CloudDone else Icons.Outlined.AccountCircle,
+                        contentDescription = if (isSignedIn) "Manage connected account" else "Sign in or create account",
+                    )
+                }
+            }
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 IconButton(onClick = onTogglePrivacy) {
                     Icon(
@@ -630,13 +809,9 @@ private fun DashboardTopBrandBar(
 
 @Composable
 private fun SettingsShellScreen(
-    settings: MintaraThemeSettings,
-    privacyMode: Boolean,
-    ambientStyle: AmbientShapeStyle,
-    onAmbientStyleChange: (AmbientShapeStyle) -> Unit,
-    onTogglePrivacy: () -> Unit,
-    onSettingsChange: (MintaraThemeSettings) -> Unit,
+    appearance: AppearanceHostState,
 ) {
+    val settings = appearance.themeSettings
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
@@ -649,7 +824,14 @@ private fun SettingsShellScreen(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
-        item { AppearanceSettingsCard(settings = settings, onSettingsChange = onSettingsChange) }
+        item {
+            AccountSummarySettingsCard(
+                connectedAccount = appearance.connectedAccount,
+                onOpenAuthDialog = appearance.onOpenAccountAuth,
+                onSignOut = appearance.onSignOut,
+            )
+        }
+        item { AppearanceSettingsCard(settings = settings, onSettingsChange = appearance.onThemeSettingsChange) }
         item {
             MintaraCard {
                 Text(
@@ -657,15 +839,15 @@ private fun SettingsShellScreen(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    text = "Discreet slowly rotating shapes blended close to your background color",
+                    text = "Discreet slowly rotating shapes blended close to your Home background color",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 MintaraExpressiveSegmentedBar(
                     options = AmbientShapeStyle.entries.map { it.label },
-                    selectedIndex = AmbientShapeStyle.entries.indexOf(ambientStyle),
-                    onSelect = { idx -> onAmbientStyleChange(AmbientShapeStyle.entries[idx]) },
+                    selectedIndex = AmbientShapeStyle.entries.indexOf(appearance.ambientStyle),
+                    onSelect = { idx -> appearance.onAmbientStyleChange(AmbientShapeStyle.entries[idx]) },
                 )
             }
         }
@@ -676,7 +858,7 @@ private fun SettingsShellScreen(
                     title = "Privacy mode",
                     subtitle = "Hide financial values across the dashboard",
                     position = GroupPosition.TOP,
-                    trailing = { Switch(checked = privacyMode, onCheckedChange = { onTogglePrivacy() }) },
+                    trailing = { Switch(checked = appearance.privacyMode, onCheckedChange = { appearance.onTogglePrivacy() }) },
                 )
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.Palette,
@@ -686,7 +868,7 @@ private fun SettingsShellScreen(
                     trailing = {
                         Switch(
                             checked = settings.dynamicColorEnabled,
-                            onCheckedChange = { onSettingsChange(settings.copy(dynamicColorEnabled = it)) },
+                            onCheckedChange = { appearance.onThemeSettingsChange(settings.copy(dynamicColorEnabled = it)) },
                         )
                     },
                 )
@@ -698,19 +880,11 @@ private fun SettingsShellScreen(
                     trailing = {
                         Switch(
                             checked = settings.reducedMotion,
-                            onCheckedChange = { onSettingsChange(settings.copy(reducedMotion = it)) },
+                            onCheckedChange = { appearance.onThemeSettingsChange(settings.copy(reducedMotion = it)) },
                         )
                     },
                 )
             }
-        }
-        item {
-            MintaraGroupedCardRow(
-                icon = Icons.Outlined.CloudOff,
-                title = "Backend: Local-Only",
-                subtitle = "No account required • Strictly one optional backend (Cloud or Self-Hosted)",
-                position = GroupPosition.SINGLE,
-            )
         }
     }
 }

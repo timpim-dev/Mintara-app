@@ -66,6 +66,8 @@ private enum class ToolsTab(val label: String) {
 fun ToolsFeatureScreen(
     workspaceId: String,
     deps: MintaraDependencies,
+    connectedAccount: ConnectedCloudAccount? = null,
+    onOpenAccountAuth: () -> Unit = {},
 ) {
     val savedEstimates by deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList())
     val savedTrades by deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList())
@@ -110,6 +112,8 @@ fun ToolsFeatureScreen(
             ToolsTab.TRADE_EVALUATOR -> tradeEvaluatorTabItems(
                 workspaceId = workspaceId,
                 savedTrades = savedTrades,
+                connectedAccount = connectedAccount,
+                onOpenAccountAuth = onOpenAccountAuth,
                 onSaveTrade = { eval, items ->
                     scope.launch {
                         deps.tradeRepository.saveTrade(eval, items, nowUtc = MintaraClock.nowEpochMillis())

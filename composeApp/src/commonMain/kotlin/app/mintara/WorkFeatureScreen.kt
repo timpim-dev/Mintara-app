@@ -76,11 +76,12 @@ private enum class CommissionFilter(val label: String) {
 fun WorkFeatureScreen(
     workspaceId: String,
     deps: MintaraDependencies,
+    connectedAccount: ConnectedCloudAccount? = null,
+    onOpenAccountAuth: () -> Unit = {},
 ) {
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
     val payments by deps.commissionRepository.observePayments(workspaceId).collectAsState(initial = emptyList())
     val links by deps.commissionRepository.observeLinks(workspaceId).collectAsState(initial = emptyList())
-    val backendConn by deps.backendRepository.observeConnection().collectAsState(initial = null)
 
     var workTab by remember { mutableStateOf(WorkTab.COMMISSIONS) }
     var filter by remember { mutableStateOf(CommissionFilter.ALL) }
@@ -90,6 +91,8 @@ fun WorkFeatureScreen(
     var manageTarget by remember { mutableStateOf<Commission?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+
+    val effectiveTab = if (connectedAccount == null) WorkTab.COMMISSIONS else workTab
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -103,17 +106,19 @@ fun WorkFeatureScreen(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-        item {
-            MintaraExpressiveSegmentedBar(
-                options = WorkTab.entries.map { it.label },
-                selectedIndex = WorkTab.entries.indexOf(workTab),
-                onSelect = { idx -> workTab = WorkTab.entries[idx] },
-            )
+        if (connectedAccount != null) {
+            item {
+                MintaraExpressiveSegmentedBar(
+                    options = WorkTab.entries.map { it.label },
+                    selectedIndex = WorkTab.entries.indexOf(effectiveTab),
+                    onSelect = { idx -> workTab = WorkTab.entries[idx] },
+                )
+            }
         }
-        if (workTab == WorkTab.LINKS) {
+        if (effectiveTab == WorkTab.LINKS && connectedAccount != null) {
             commissionLinksTabItems(
                 links = links,
-                backendBaseUrl = backendConn?.baseUrl,
+                connectedAccount = connectedAccount,
                 onCreateLink = { showCreateLink = true },
                 onCopyLink = { url -> clipboard.setText(AnnotatedString(url)) },
                 onRevokeLink = { linkId ->
@@ -135,12 +140,22 @@ fun WorkFeatureScreen(
                     }
                 },
             )
+            if (connectedAccount == null) {
+                item {
+                    CloudSignInRequiredRow(
+                        featureTitle = "Shareable Request Links & Cloud Sync",
+                        featureSubtitle = "Sign in to Mintara Cloud or Self-Hosted to publish public commission links",
+                        onOpenAuthDialog = onOpenAccountAuth,
+                    )
+                }
+            }
         }
     }
 
     WorkDialogsHost(
         workspaceId = workspaceId,
         deps = deps,
+        connectedAccount = connectedAccount,
         state = WorkDialogState(
             showAddDialog = showAddCommission,
             showCreateLink = showCreateLink,
@@ -308,6 +323,7 @@ private data class WorkDialogState(
 private fun WorkDialogsHost(
     workspaceId: String,
     deps: MintaraDependencies,
+    connectedAccount: ConnectedCloudAccount?,
     state: WorkDialogState,
 ) {
     val scope = rememberCoroutineScope()
@@ -370,6 +386,7 @@ private fun WorkDialogsHost(
             workspaceId = workspaceId,
             commission = target,
             deps = deps,
+            connectedAccount = connectedAccount,
             onDismiss = state.onDismissManage,
         )
     }
