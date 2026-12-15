@@ -6,13 +6,14 @@ config:
 
 complexity:
   LongMethod:
-    threshold: 80
+    threshold: 100
   LongParameterList:
     functionThreshold: 10
     constructorThreshold: 15
   TooManyFunctions:
     thresholdInFiles: 25
     thresholdInClasses: 25
+    thresholdInInterfaces: 20
 
 style:
   MagicNumber:

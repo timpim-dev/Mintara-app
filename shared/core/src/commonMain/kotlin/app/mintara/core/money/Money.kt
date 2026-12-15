@@ -157,7 +157,7 @@ data class Money(
             return Money(if (negative) -combined else combined, currency)
         }
 
-        internal fun divideWithRounding(
+        fun divideWithRounding(
             numerator: Long,
             denominator: Long,
             mode: RoundingMode,

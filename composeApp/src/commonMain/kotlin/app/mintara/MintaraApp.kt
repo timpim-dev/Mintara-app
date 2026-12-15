@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.FilterChip
@@ -34,9 +33,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
+import app.mintara.designsystem.components.MintaraLoadingState
 import app.mintara.designsystem.components.MintaraOfflineBanner
 import app.mintara.designsystem.components.MintaraSectionHeader
 import app.mintara.designsystem.components.MintaraStatusBadge
@@ -54,6 +57,22 @@ import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.designsystem.theme.MintaraTheme
 import app.mintara.designsystem.theme.MintaraThemeSettings
 import app.mintara.designsystem.theme.ThemeMode
+import app.mintara.domain.finance.LedgerAccountingEngine
+import app.mintara.domain.model.Budget
+import app.mintara.domain.model.Category
+import app.mintara.domain.model.FinancialAccount
+import app.mintara.domain.model.LedgerTransaction
+import app.mintara.domain.model.LocalWorkspace
+import kotlinx.coroutines.launch
+import app.mintara.core.time.MintaraClock
+
+data class WorkspaceFinanceState(
+    val workspace: LocalWorkspace,
+    val accounts: List<FinancialAccount>,
+    val categories: List<Category>,
+    val transactions: List<LedgerTransaction>,
+    val budgets: List<Budget>,
+)
 
 enum class MintaraDestination(
     val label: String,
@@ -68,80 +87,127 @@ enum class MintaraDestination(
 }
 
 @Composable
-fun MintaraApp() {
-    var themeSettings by remember { mutableStateOf(MintaraThemeSettings()) }
+fun MintaraApp(deps: MintaraDependencies) {
+    var workspace by remember { mutableStateOf<LocalWorkspace?>(null) }
     var currentDestination by remember { mutableStateOf(MintaraDestination.HOME) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(deps) {
+        workspace = deps.workspaceRepository.getOrCreateDefaultWorkspace(
+            nowUtc = MintaraClock.nowEpochMillis(),
+        )
+    }
+
+    val observedWs by deps.workspaceRepository.observeWorkspace().collectAsState(initial = workspace)
+    val activeWs = observedWs ?: workspace
+
+    val themeSettings = activeWs?.let {
+        MintaraThemeSettings(
+            themeMode = runCatching { ThemeMode.valueOf(it.themeMode) }.getOrDefault(ThemeMode.SYSTEM),
+            accentPalette = runCatching { AccentPalette.valueOf(it.accentPalette) }.getOrDefault(AccentPalette.MINT_SAGE),
+            dynamicColorEnabled = it.dynamicColorEnabled,
+            reducedMotion = it.reducedMotion,
+        )
+    } ?: MintaraThemeSettings()
 
     MintaraTheme(settings = themeSettings) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 600.dp
+        if (activeWs == null) {
+            Scaffold(containerColor = MaterialTheme.colorScheme.surface) { padding ->
+                Column(modifier = Modifier.padding(padding).padding(MintaraSpacing.lg)) {
+                    MintaraLoadingState("Initializing local workspace…")
+                }
+            }
+            return@MintaraTheme
+        }
 
-            if (useNavRail) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Spacer(modifier = Modifier.height(MintaraSpacing.lg))
+        val accounts by deps.financeRepository.observeAccounts(activeWs.id).collectAsState(initial = emptyList())
+        val categories by deps.financeRepository.observeCategories(activeWs.id).collectAsState(initial = emptyList())
+        val transactions by deps.financeRepository.observeTransactions(activeWs.id).collectAsState(initial = emptyList())
+        val budgets by deps.financeRepository.observeBudgets(activeWs.id).collectAsState(initial = emptyList())
+
+        val onThemeChange: (MintaraThemeSettings) -> Unit = { updated ->
+            scope.launch {
+                deps.workspaceRepository.updatePreferences(
+                    workspaceId = activeWs.id,
+                    defaultCurrencyCode = activeWs.defaultCurrency.code,
+                    themeMode = updated.themeMode.name,
+                    accentPalette = updated.accentPalette.name,
+                    dynamicColorEnabled = updated.dynamicColorEnabled,
+                    reducedMotion = updated.reducedMotion,
+                    nowUtc = MintaraClock.nowEpochMillis(),
+                )
+            }
+        }
+
+        val financeState = WorkspaceFinanceState(
+            workspace = activeWs,
+            accounts = accounts,
+            categories = categories,
+            transactions = transactions,
+            budgets = budgets,
+        )
+
+        AdaptiveAppScaffold(
+            currentDestination = currentDestination,
+            onNavigate = { currentDestination = it },
+        ) { modifier ->
+            MintaraDestinationHost(
+                destination = currentDestination,
+                financeState = financeState,
+                deps = deps,
+                themeSettings = themeSettings,
+                onThemeSettingsChange = onThemeChange,
+                onNavigate = { currentDestination = it },
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveAppScaffold(
+    currentDestination: MintaraDestination,
+    onNavigate: (MintaraDestination) -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (maxWidth >= 600.dp) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                NavigationRail(
+                    modifier = Modifier.fillMaxHeight(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Spacer(modifier = Modifier.height(MintaraSpacing.lg))
+                    MintaraDestination.entries.forEach { destination ->
+                        NavigationRailItem(
+                            selected = currentDestination == destination,
+                            onClick = { onNavigate(destination) },
+                            icon = { Icon(destination.icon, contentDescription = destination.contentDescription) },
+                            label = { Text(destination.label) },
+                        )
+                    }
+                }
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) { innerPadding -> content(Modifier.padding(innerPadding)) }
+            }
+        } else {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.surface,
+                bottomBar = {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                         MintaraDestination.entries.forEach { destination ->
-                            NavigationRailItem(
+                            NavigationBarItem(
                                 selected = currentDestination == destination,
-                                onClick = { currentDestination = destination },
-                                icon = {
-                                    Icon(
-                                        imageVector = destination.icon,
-                                        contentDescription = destination.contentDescription,
-                                    )
-                                },
+                                onClick = { onNavigate(destination) },
+                                icon = { Icon(destination.icon, contentDescription = destination.contentDescription) },
                                 label = { Text(destination.label) },
                             )
                         }
                     }
-                    Scaffold(
-                        modifier = Modifier.weight(1f),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) { innerPadding ->
-                        MintaraDestinationHost(
-                            destination = currentDestination,
-                            themeSettings = themeSettings,
-                            onThemeSettingsChange = { themeSettings = it },
-                            onNavigate = { currentDestination = it },
-                            modifier = Modifier.padding(innerPadding),
-                        )
-                    }
-                }
-            } else {
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    bottomBar = {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ) {
-                            MintaraDestination.entries.forEach { destination ->
-                                NavigationBarItem(
-                                    selected = currentDestination == destination,
-                                    onClick = { currentDestination = destination },
-                                    icon = {
-                                        Icon(
-                                            imageVector = destination.icon,
-                                            contentDescription = destination.contentDescription,
-                                        )
-                                    },
-                                    label = { Text(destination.label) },
-                                )
-                            }
-                        }
-                    },
-                ) { innerPadding ->
-                    MintaraDestinationHost(
-                        destination = currentDestination,
-                        themeSettings = themeSettings,
-                        onThemeSettingsChange = { themeSettings = it },
-                        onNavigate = { currentDestination = it },
-                        modifier = Modifier.padding(innerPadding),
-                    )
-                }
-            }
+                },
+            ) { innerPadding -> content(Modifier.padding(innerPadding)) }
         }
     }
 }
@@ -149,27 +215,29 @@ fun MintaraApp() {
 @Composable
 private fun MintaraDestinationHost(
     destination: MintaraDestination,
+    financeState: WorkspaceFinanceState,
+    deps: MintaraDependencies,
     themeSettings: MintaraThemeSettings,
     onThemeSettingsChange: (MintaraThemeSettings) -> Unit,
     onNavigate: (MintaraDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val animDuration = if (reducedMotion) 0 else 200
-
     Crossfade(
         targetState = destination,
-        animationSpec = tween(durationMillis = animDuration),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
         modifier = modifier.fillMaxSize(),
     ) { target ->
         when (target) {
-            MintaraDestination.HOME -> DashboardShellScreen(onOpenSettings = { onNavigate(MintaraDestination.SETTINGS) })
-            MintaraDestination.MONEY -> SectionShellScreen(
-                title = "Money",
-                subtitle = "Accounts, ledger transactions, budgets, and recurring subscriptions",
-                emptyTitle = "Local ledger not yet initialized",
-                emptyDescription = "Accounts, transfers, budgets, and CSV import/export are wired in Stacks 3–5. " +
-                    "No sample balances are fabricated here.",
+            MintaraDestination.HOME -> DashboardScreen(
+                accounts = financeState.accounts,
+                transactions = financeState.transactions,
+                budgets = financeState.budgets,
+                onOpenMoney = { onNavigate(MintaraDestination.MONEY) },
+            )
+            MintaraDestination.MONEY -> MoneyFeatureScreen(
+                state = financeState,
+                repository = deps.financeRepository,
             )
             MintaraDestination.WORK -> SectionShellScreen(
                 title = "Work & Owed",
@@ -181,8 +249,7 @@ private fun MintaraDestinationHost(
                 title = "Specialist Tools",
                 subtitle = "3D printing cost estimator, filament catalog, and trade evaluator",
                 emptyTitle = "Calculators coming in Stacks 8–9",
-                emptyDescription = "Decimal-safe 3D printing cost estimation and trade fairness evaluation will appear here " +
-                    "with full offline support.",
+                emptyDescription = "Decimal-safe 3D printing cost estimation and trade fairness evaluation will appear here.",
             )
             MintaraDestination.SETTINGS -> SettingsShellScreen(
                 settings = themeSettings,
@@ -193,9 +260,20 @@ private fun MintaraDestinationHost(
 }
 
 @Composable
-private fun DashboardShellScreen(
-    onOpenSettings: () -> Unit,
+private fun DashboardScreen(
+    accounts: List<FinancialAccount>,
+    transactions: List<LedgerTransaction>,
+    budgets: List<Budget>,
+    onOpenMoney: () -> Unit,
 ) {
+    val reconciled = accounts.map { LedgerAccountingEngine.reconcileAccount(it, transactions) }
+    val balancesByCurrency = LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
+    val periodSummaries = LedgerAccountingEngine.summarizePeriodByCurrency(
+        transactions = transactions,
+        startUtcInclusive = 0L,
+        endUtcInclusive = Long.MAX_VALUE,
+    )
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(MintaraSpacing.lg),
@@ -214,37 +292,54 @@ private fun DashboardShellScreen(
         item {
             MintaraCard(emphasized = true) {
                 MintaraStatusBadge(
-                    label = "Workspace ready • No accounts yet",
-                    tone = StatusTone.NEUTRAL,
+                    label = if (accounts.isEmpty()) "No accounts yet" else "${accounts.size} active account(s)",
+                    tone = if (accounts.isEmpty()) StatusTone.NEUTRAL else StatusTone.POSITIVE,
                 )
                 Spacer(modifier = Modifier.height(MintaraSpacing.md))
-                Text(
-                    text = "Balances by currency",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Text(text = "Balances by currency", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                Text(
-                    text = "Add your first local account in Stack 4. Mintara never combines unlike currencies " +
-                        "without an explicit exchange rate.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (balancesByCurrency.isEmpty()) {
+                    Text(
+                        text = "Add your first account in Money. Unlike currencies are always shown separately.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    balancesByCurrency.values.forEach { total ->
+                        Text(text = total.formatPlain(), style = MaterialTheme.typography.headlineMedium)
+                    }
+                }
             }
         }
-        item {
-            MintaraSectionHeader(
-                title = "Overview",
-                subtitle = "Real widgets populate automatically once local storage and features are wired.",
-            )
+        if (periodSummaries.isNotEmpty()) {
+            item {
+                MintaraCard {
+                    Text("Income vs. Expenses (transfers excluded)", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(MintaraSpacing.sm))
+                    periodSummaries.values.forEach { summary ->
+                        Text(
+                            "In: ${summary.totalIncome.formatPlain()}  •  Out: ${summary.totalExpenses.formatPlain()}",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            }
         }
-        item {
-            MintaraEmptyState(
-                title = "No financial records yet",
-                description = "Your personal workspace runs 100% offline on this device. " +
-                    "Customize appearance and accessibility in Settings while core modules are built.",
-                icon = Icons.Outlined.Palette,
-                actionLabel = "Open Appearance Settings",
-                onAction = onOpenSettings,
-            )
+        if (accounts.isEmpty()) {
+            item {
+                MintaraEmptyState(
+                    title = "Start your local ledger",
+                    description = "All records stay privately on this device. No cloud account is required.",
+                    actionLabel = "Add First Account",
+                    onAction = onOpenMoney,
+                )
+            }
+        } else {
+            item {
+                MintaraSectionHeader(
+                    title = "Recent Activity",
+                    subtitle = "${transactions.size} ledger entries • ${budgets.size} active budget(s)",
+                )
+            }
         }
     }
 }
@@ -261,18 +356,9 @@ private fun SectionShellScreen(
         contentPadding = PaddingValues(MintaraSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(MintaraSpacing.lg),
     ) {
-        item {
-            MintaraSectionHeader(title = title, subtitle = subtitle)
-        }
-        item {
-            MintaraOfflineBanner()
-        }
-        item {
-            MintaraEmptyState(
-                title = emptyTitle,
-                description = emptyDescription,
-            )
-        }
+        item { MintaraSectionHeader(title = title, subtitle = subtitle) }
+        item { MintaraOfflineBanner() }
+        item { MintaraEmptyState(title = emptyTitle, description = emptyDescription) }
     }
 }
 
@@ -289,12 +375,10 @@ private fun SettingsShellScreen(
         item {
             MintaraSectionHeader(
                 title = "Settings",
-                subtitle = "Appearance, accessibility, and local-first privacy controls",
+                subtitle = "Preferences persist locally in SQLite across app restarts",
             )
         }
-        item {
-            AppearanceSettingsCard(settings = settings, onSettingsChange = onSettingsChange)
-        }
+        item { AppearanceSettingsCard(settings = settings, onSettingsChange = onSettingsChange) }
         item {
             MintaraCard {
                 SettingsToggleRow(
@@ -314,10 +398,7 @@ private fun SettingsShellScreen(
         }
         item {
             MintaraCard {
-                MintaraStatusBadge(
-                    label = "Backend: Local-Only",
-                    tone = StatusTone.POSITIVE,
-                )
+                MintaraStatusBadge(label = "Backend: Local-Only", tone = StatusTone.POSITIVE)
                 Spacer(modifier = Modifier.height(MintaraSpacing.sm))
                 Text(
                     text = "No account or cloud server is required. Optional Mintara Cloud or Self-Hosted " +

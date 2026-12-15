@@ -1,0 +1,17 @@
+package app.mintara
+
+import app.mintara.data.repository.SqlDelightBackendConnectionRepository
+import app.mintara.data.repository.SqlDelightFinanceLedgerRepository
+import app.mintara.data.repository.SqlDelightWorkspaceRepository
+import app.mintara.database.DatabaseDriverFactory
+import app.mintara.database.MintaraDatabase
+import app.mintara.domain.repository.BackendConnectionRepository
+import app.mintara.domain.repository.FinanceLedgerRepository
+import app.mintara.domain.repository.WorkspaceRepository
+
+class MintaraDependencies(driverFactory: DatabaseDriverFactory) {
+    val database: MintaraDatabase = MintaraDatabase(driverFactory.createDriver())
+    val workspaceRepository: WorkspaceRepository = SqlDelightWorkspaceRepository(database)
+    val backendRepository: BackendConnectionRepository = SqlDelightBackendConnectionRepository(database)
+    val financeRepository: FinanceLedgerRepository = SqlDelightFinanceLedgerRepository(database)
+}

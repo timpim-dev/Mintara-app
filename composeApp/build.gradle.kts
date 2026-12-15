@@ -33,6 +33,10 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.shared.core)
             implementation(projects.shared.designsystem)
+            implementation(projects.shared.database)
+            implementation(projects.shared.domain)
+            implementation(projects.shared.data)
+            implementation(libs.kotlinx.datetime)
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
