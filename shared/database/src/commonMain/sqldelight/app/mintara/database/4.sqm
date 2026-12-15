@@ -1,0 +1,93 @@
+-- Schema Version 5: Money Owed (Debts/Reimbursements), Adjustment Schedules, Repayments, and Reminders.
+
+CREATE TABLE debt_record (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    counterparty_name TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('THEY_OWE_ME', 'I_OWE_THEM')),
+    category TEXT NOT NULL CHECK (category IN ('LENT', 'BORROWED', 'SHARED_PURCHASE', 'REIMBURSEMENT', 'PAID_ON_BEHALF', 'PROMISED')),
+    principal_minor INTEGER NOT NULL CHECK (principal_minor > 0),
+    currency_code TEXT NOT NULL,
+    description TEXT,
+    due_date_iso TEXT,
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'PARTIALLY_SETTLED', 'SETTLED', 'OVERDUE', 'CANCELLED')),
+    linked_transaction_id TEXT,
+    notes TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE INDEX idx_debt_workspace ON debt_record(workspace_id, is_deleted, direction, status);
+
+CREATE TABLE debt_adjustment_schedule (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    debt_id TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('FIXED_AMOUNT', 'PERCENTAGE')),
+    rate_or_amount_decimal TEXT NOT NULL,
+    interval_unit TEXT NOT NULL CHECK (interval_unit IN ('WEEKLY', 'MONTHLY', 'YEARLY', 'CUSTOM_DAYS')),
+    interval_count INTEGER NOT NULL DEFAULT 1 CHECK (interval_count > 0),
+    compounding TEXT NOT NULL CHECK (compounding IN ('SIMPLE', 'COMPOUND')),
+    day_count_convention TEXT NOT NULL DEFAULT 'PERIOD_EXACT' CHECK (day_count_convention IN ('PERIOD_EXACT', 'ACT_365', 'ACT_360')),
+    approval_mode TEXT NOT NULL DEFAULT 'MANUAL' CHECK (approval_mode IN ('MANUAL', 'AUTOMATIC')),
+    cap_minor INTEGER CHECK (cap_minor IS NULL OR cap_minor >= 0),
+    start_date_iso TEXT NOT NULL,
+    pause_or_end_date_iso TEXT,
+    disclosure_acknowledged_at_utc INTEGER NOT NULL,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id),
+    FOREIGN KEY (debt_id) REFERENCES debt_record(id)
+);
+
+CREATE TABLE repayment (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    debt_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('REPAYMENT', 'REFUND_REVERSAL', 'ADJUSTMENT_ACCRUAL')),
+    principal_allocated_minor INTEGER NOT NULL DEFAULT 0 CHECK (principal_allocated_minor >= 0),
+    adjustment_allocated_minor INTEGER NOT NULL DEFAULT 0 CHECK (adjustment_allocated_minor >= 0),
+    fee_allocated_minor INTEGER NOT NULL DEFAULT 0 CHECK (fee_allocated_minor >= 0),
+    currency_code TEXT NOT NULL,
+    occurred_at_utc INTEGER NOT NULL,
+    linked_transaction_id TEXT,
+    confirmed_manually INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id),
+    FOREIGN KEY (debt_id) REFERENCES debt_record(id)
+);
+
+CREATE INDEX idx_repayment_debt ON repayment(workspace_id, debt_id, is_deleted);
+
+CREATE TABLE reminder (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    target_type TEXT NOT NULL CHECK (target_type IN ('DEBT', 'COMMISSION', 'SUBSCRIPTION')),
+    target_id TEXT NOT NULL,
+    channel TEXT NOT NULL CHECK (channel IN ('LOCAL_NOTIFICATION', 'EMAIL', 'SMS', 'WHATSAPP', 'DISCORD', 'TELEGRAM')),
+    schedule_kind TEXT NOT NULL CHECK (schedule_kind IN ('DUE_DATE', 'OVERDUE', 'CUSTOM')),
+    scheduled_at_utc INTEGER NOT NULL,
+    rendered_preview TEXT NOT NULL,
+    user_approved_at_utc INTEGER,
+    delivery_status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (delivery_status IN ('DRAFT', 'SCHEDULED', 'SENT', 'DELIVERED', 'FAILED', 'CANCELLED')),
+    provider_message_id TEXT,
+    last_error TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);

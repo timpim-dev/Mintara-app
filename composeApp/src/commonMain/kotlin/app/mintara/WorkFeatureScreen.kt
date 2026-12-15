@@ -49,7 +49,15 @@ import app.mintara.domain.commissions.CommissionAccountingEngine
 import app.mintara.domain.commissions.CommissionPaymentKind
 import app.mintara.domain.commissions.CommissionStatus
 import app.mintara.domain.commissions.CommissionType
+import app.mintara.domain.debts.DebtRecord
+import app.mintara.domain.debts.RepaymentEntry
+import app.mintara.domain.debts.RepaymentKind
 import kotlinx.coroutines.launch
+
+private enum class WorkTab(val label: String) {
+    COMMISSIONS("Commissions"),
+    OWED("Money Owed"),
+}
 
 private enum class CommissionFilter(val label: String) {
     ALL("All"),
@@ -64,19 +72,15 @@ fun WorkFeatureScreen(
 ) {
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
     val payments by deps.commissionRepository.observePayments(workspaceId).collectAsState(initial = emptyList())
+    val debts by deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList())
+    val repayments by deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList())
+    var workTab by remember { mutableStateOf(WorkTab.COMMISSIONS) }
     var filter by remember { mutableStateOf(CommissionFilter.ALL) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddCommission by remember { mutableStateOf(false) }
     var payTarget by remember { mutableStateOf<Commission?>(null) }
+    var showAddDebt by remember { mutableStateOf(false) }
+    var repayTarget by remember { mutableStateOf<DebtRecord?>(null) }
     val scope = rememberCoroutineScope()
-
-    val revenueByCurrency = CommissionAccountingEngine.summarizeRevenueByCurrency(commissions, payments)
-    val visible = when (filter) {
-        CommissionFilter.ALL -> commissions
-        CommissionFilter.UNPAID -> commissions.filter {
-            !CommissionAccountingEngine.calculateBalance(it, payments).isFullyPaid &&
-                it.status != CommissionStatus.CANCELLED
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -85,77 +89,176 @@ fun WorkFeatureScreen(
     ) {
         item {
             MintaraSectionHeader(
-                title = "Commissions",
-                subtitle = "Track client work from inquiry through delivery with deposits and reconciliation",
+                title = "Work & Owed",
+                subtitle = "Client commissions, deposits, repayments, and transparent schedules",
             )
         }
-        if (revenueByCurrency.isNotEmpty()) {
-            item {
-                MintaraCard(emphasized = true) {
-                    Text("Commission Revenue", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                    revenueByCurrency.values.forEach { rev ->
-                        Text(
-                            "Collected: ${rev.collectedNetRevenue.formatPlain()} • Due: ${rev.outstandingBalance.formatPlain()}",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-            }
-        }
         item {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
-            ) {
-                CommissionFilter.entries.forEach { f ->
-                    FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.label) })
-                }
-                Button(
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Text("  New Commission")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                WorkTab.entries.forEach { tab ->
+                    FilterChip(selected = workTab == tab, onClick = { workTab = tab }, label = { Text(tab.label) })
                 }
             }
         }
-        if (visible.isEmpty()) {
-            item {
-                MintaraEmptyState(
-                    title = "No commissions yet",
-                    description = "Create a commission for art, 3D printing, design, writing, or repair work.",
-                )
-            }
+        if (workTab == WorkTab.OWED) {
+            owedTabItems(
+                debts = debts,
+                repayments = repayments,
+                onAddDebt = { showAddDebt = true },
+                onRecordRepayment = { repayTarget = it },
+            )
         } else {
-            items(visible, key = { it.id }) { comm ->
-                CommissionCard(
-                    commission = comm,
-                    payments = payments,
-                    onRecordPayment = { payTarget = comm },
-                    onAdvanceStatus = { next ->
-                        scope.launch {
-                            deps.commissionRepository.transitionStatus(
-                                workspaceId = workspaceId,
-                                commissionId = comm.id,
-                                nextStatus = next,
-                                nowUtc = MintaraClock.nowEpochMillis(),
-                            )
-                        }
-                    },
-                )
-            }
+            commissionsTabItems(
+                commissions = commissions,
+                payments = payments,
+                filter = filter,
+                onFilterChange = { filter = it },
+                onAddCommission = { showAddCommission = true },
+                onRecordPayment = { payTarget = it },
+                onAdvanceStatus = { commId, next ->
+                    scope.launch {
+                        deps.commissionRepository.transitionStatus(workspaceId, commId, next, MintaraClock.nowEpochMillis())
+                    }
+                },
+            )
         }
     }
 
     WorkDialogsHost(
         workspaceId = workspaceId,
         deps = deps,
-        showAddDialog = showAddDialog,
+        showAddDialog = showAddCommission,
         payTarget = payTarget,
-        onDismissAdd = { showAddDialog = false },
+        onDismissAdd = { showAddCommission = false },
         onDismissPay = { payTarget = null },
     )
+    DebtDialogsHost(
+        workspaceId = workspaceId,
+        deps = deps,
+        showAddDebt = showAddDebt,
+        repayTarget = repayTarget,
+        onDismissAdd = { showAddDebt = false },
+        onDismissRepay = { repayTarget = null },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+private fun androidx.compose.foundation.lazy.LazyListScope.commissionsTabItems(
+    commissions: List<Commission>,
+    payments: List<app.mintara.domain.commissions.CommissionPayment>,
+    filter: CommissionFilter,
+    onFilterChange: (CommissionFilter) -> Unit,
+    onAddCommission: () -> Unit,
+    onRecordPayment: (Commission) -> Unit,
+    onAdvanceStatus: (String, CommissionStatus) -> Unit,
+) {
+    val revenueByCurrency = CommissionAccountingEngine.summarizeRevenueByCurrency(commissions, payments)
+    val visible = when (filter) {
+        CommissionFilter.ALL -> commissions
+        CommissionFilter.UNPAID -> commissions.filter {
+            !CommissionAccountingEngine.calculateBalance(it, payments).isFullyPaid &&
+                it.status != CommissionStatus.CANCELLED
+        }
+    }
+    if (revenueByCurrency.isNotEmpty()) {
+        item {
+            MintaraCard(emphasized = true) {
+                Text("Commission Revenue", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(MintaraSpacing.xs))
+                revenueByCurrency.values.forEach { rev ->
+                    Text(
+                        "Collected: ${rev.collectedNetRevenue.formatPlain()} • Due: ${rev.outstandingBalance.formatPlain()}",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+    }
+    item {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm),
+        ) {
+            CommissionFilter.entries.forEach { f ->
+                FilterChip(selected = filter == f, onClick = { onFilterChange(f) }, label = { Text(f.label) })
+            }
+            Button(
+                onClick = onAddCommission,
+                modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null)
+                Text("  New Commission")
+            }
+        }
+    }
+    if (visible.isEmpty()) {
+        item {
+            MintaraEmptyState(
+                title = "No commissions yet",
+                description = "Create a commission for art, 3D printing, design, writing, or repair work.",
+            )
+        }
+    } else {
+        items(visible, key = { it.id }) { comm ->
+            CommissionCard(
+                commission = comm,
+                payments = payments,
+                onRecordPayment = { onRecordPayment(comm) },
+                onAdvanceStatus = { next -> onAdvanceStatus(comm.id, next) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DebtDialogsHost(
+    workspaceId: String,
+    deps: MintaraDependencies,
+    showAddDebt: Boolean,
+    repayTarget: DebtRecord?,
+    onDismissAdd: () -> Unit,
+    onDismissRepay: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    if (showAddDebt) {
+        AddDebtDialog(
+            onDismiss = onDismissAdd,
+            onSave = { name, dir, cat, principal ->
+                scope.launch {
+                    deps.debtRepository.createDebt(
+                        DebtRecord(IdGenerator.newUuid(), workspaceId, name, dir, cat, principal),
+                        nowUtc = MintaraClock.nowEpochMillis(),
+                    )
+                    onDismissAdd()
+                }
+            },
+        )
+    }
+    repayTarget?.let { target ->
+        RecordRepaymentDialog(
+            debt = target,
+            onDismiss = onDismissRepay,
+            onSave = { amount ->
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    deps.debtRepository.recordRepayment(
+                        RepaymentEntry(
+                            id = IdGenerator.newUuid(),
+                            workspaceId = workspaceId,
+                            debtId = target.id,
+                            kind = RepaymentKind.REPAYMENT,
+                            principalAllocated = amount,
+                            adjustmentAllocated = Money.zero(amount.currency),
+                            feeAllocated = Money.zero(amount.currency),
+                            occurredAtUtc = now,
+                        ),
+                        nowUtc = now,
+                    )
+                    onDismissRepay()
+                }
+            },
+        )
+    }
 }
 
 @Composable

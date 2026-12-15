@@ -1,0 +1,46 @@
+-- Debts, Repayments, Adjustment Schedules & Reminders queries (schema v5+)
+
+selectDebts:
+SELECT * FROM debt_record
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY updated_at_utc DESC;
+
+selectDebtById:
+SELECT * FROM debt_record
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+insertDebt:
+INSERT INTO debt_record(
+    id, workspace_id, counterparty_name, direction, category, principal_minor,
+    currency_code, description, due_date_iso, status, linked_transaction_id, notes,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, 1);
+
+updateDebtStatus:
+UPDATE debt_record
+SET status = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+selectRepayments:
+SELECT * FROM repayment
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY occurred_at_utc ASC;
+
+insertRepayment:
+INSERT INTO repayment(
+    id, workspace_id, debt_id, kind, principal_allocated_minor, adjustment_allocated_minor,
+    fee_allocated_minor, currency_code, occurred_at_utc, linked_transaction_id,
+    confirmed_manually, notes, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, NULL, 1);
+
+selectRemindersForTarget:
+SELECT * FROM reminder
+WHERE workspace_id = ? AND target_type = ? AND target_id = ? AND is_deleted = 0
+ORDER BY scheduled_at_utc ASC;
+
+insertReminder:
+INSERT INTO reminder(
+    id, workspace_id, target_type, target_id, channel, schedule_kind, scheduled_at_utc,
+    rendered_preview, user_approved_at_utc, delivery_status, provider_message_id, last_error,
+    created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 0, NULL, 1);
