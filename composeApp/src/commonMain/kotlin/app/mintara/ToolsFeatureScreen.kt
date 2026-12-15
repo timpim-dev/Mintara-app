@@ -44,12 +44,20 @@ import app.mintara.domain.printestimator.PrintEstimateInput
 import app.mintara.domain.printestimator.SavedPrintEstimate
 import kotlinx.coroutines.launch
 
+private enum class ToolsTab(val label: String) {
+    PRINT_ESTIMATOR("3D Print Estimator"),
+    TRADE_EVALUATOR("Trade Evaluator"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsFeatureScreen(
     workspaceId: String,
     deps: MintaraDependencies,
 ) {
     val savedEstimates by deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList())
+    val savedTrades by deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList())
+    var selectedTab by remember { mutableStateOf(ToolsTab.PRINT_ESTIMATOR) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -59,56 +67,75 @@ fun ToolsFeatureScreen(
     ) {
         item {
             MintaraSectionHeader(
-                title = "3D Print Cost Estimator",
-                subtitle = "Decimal-safe filament, power, wear, labor, failure allowance, and margin calculator",
+                title = "Specialist Tools",
+                subtitle = "Offline 3D printing cost estimator and trade fairness evaluator",
             )
         }
         item {
-            PrintEstimatorCalculatorCard(
-                onSaveEstimate = { input, result ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                ToolsTab.entries.forEach { tab ->
+                    FilterChip(selected = selectedTab == tab, onClick = { selectedTab = tab }, label = { Text(tab.label) })
+                }
+            }
+        }
+        if (selectedTab == ToolsTab.TRADE_EVALUATOR) {
+            tradeEvaluatorTabItems(
+                workspaceId = workspaceId,
+                savedTrades = savedTrades,
+                onSaveTrade = { eval, items ->
                     scope.launch {
-                        deps.printEstimatorRepository.saveEstimate(
-                            SavedPrintEstimate(
-                                id = IdGenerator.newUuid(),
-                                workspaceId = workspaceId,
-                                title = input.title.ifBlank { "Untitled Print" },
-                                currency = input.currency,
-                                estimatedGrams = input.estimatedGrams,
-                                wasteGrams = input.wasteGrams,
-                                printDurationMinutes = input.printDurationMinutes,
-                                failureModel = input.failureModel,
-                                failureRateBps = input.failureRateBps,
-                                pricingMode = input.pricingMode,
-                                targetRateBps = input.targetRateBps,
-                                totalCost = result.totalEstimatedCost,
-                                suggestedPrice = result.suggestedSellingPrice,
-                                expectedProfit = result.expectedProfit,
-                                profitMarginBps = result.profitMarginBps,
-                                assumptionsText = result.assumptionsExplanation,
-                            ),
-                            nowUtc = MintaraClock.nowEpochMillis(),
-                        )
+                        deps.tradeRepository.saveTrade(eval, items, nowUtc = MintaraClock.nowEpochMillis())
                     }
                 },
             )
-        }
-        if (savedEstimates.isNotEmpty()) {
-            item { MintaraSectionHeader(title = "Saved Estimates") }
-            items(savedEstimates, key = { it.id }) { est ->
-                MintaraCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(est.title, style = MaterialTheme.typography.titleMedium)
-                        Text(est.suggestedPrice.formatPlain(), style = MaterialTheme.typography.titleMedium)
+        } else {
+            item {
+                PrintEstimatorCalculatorCard(
+                    onSaveEstimate = { input, result ->
+                        scope.launch {
+                            deps.printEstimatorRepository.saveEstimate(
+                                SavedPrintEstimate(
+                                    id = IdGenerator.newUuid(),
+                                    workspaceId = workspaceId,
+                                    title = input.title.ifBlank { "Untitled Print" },
+                                    currency = input.currency,
+                                    estimatedGrams = input.estimatedGrams,
+                                    wasteGrams = input.wasteGrams,
+                                    printDurationMinutes = input.printDurationMinutes,
+                                    failureModel = input.failureModel,
+                                    failureRateBps = input.failureRateBps,
+                                    pricingMode = input.pricingMode,
+                                    targetRateBps = input.targetRateBps,
+                                    totalCost = result.totalEstimatedCost,
+                                    suggestedPrice = result.suggestedSellingPrice,
+                                    expectedProfit = result.expectedProfit,
+                                    profitMarginBps = result.profitMarginBps,
+                                    assumptionsText = result.assumptionsExplanation,
+                                ),
+                                nowUtc = MintaraClock.nowEpochMillis(),
+                            )
+                        }
+                    },
+                )
+            }
+            if (savedEstimates.isNotEmpty()) {
+                item { MintaraSectionHeader(title = "Saved Estimates") }
+                items(savedEstimates, key = { it.id }) { est ->
+                    MintaraCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(est.title, style = MaterialTheme.typography.titleMedium)
+                            Text(est.suggestedPrice.formatPlain(), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            "Cost: ${est.totalCost.formatPlain()} • Profit: ${est.expectedProfit.formatPlain()} " +
+                                "(${est.profitMarginBps / 100}% margin)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        "Cost: ${est.totalCost.formatPlain()} • Profit: ${est.expectedProfit.formatPlain()} " +
-                            "(${est.profitMarginBps / 100}% margin)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

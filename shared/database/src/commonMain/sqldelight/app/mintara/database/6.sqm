@@ -1,0 +1,66 @@
+-- Schema Version 7: Trade Evaluator records, items, and comparable valuations.
+
+CREATE TABLE trade (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    currency_code TEXT NOT NULL,
+    additional_cash_offered_minor INTEGER NOT NULL DEFAULT 0 CHECK (additional_cash_offered_minor >= 0),
+    additional_cash_received_minor INTEGER NOT NULL DEFAULT 0 CHECK (additional_cash_received_minor >= 0),
+    fairness_tolerance_bps INTEGER NOT NULL DEFAULT 500 CHECK (fairness_tolerance_bps BETWEEN 0 AND 5000),
+    total_offered_minor INTEGER NOT NULL,
+    total_received_minor INTEGER NOT NULL,
+    difference_minor INTEGER NOT NULL,
+    ratio_bps INTEGER NOT NULL,
+    verdict TEXT NOT NULL CHECK (verdict IN ('FAVORABLE', 'SLIGHTLY_FAVORABLE', 'BALANCED', 'SLIGHTLY_UNFAVORABLE', 'UNFAVORABLE')),
+    uncertainty_notes TEXT NOT NULL,
+    notes TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id)
+);
+
+CREATE TABLE trade_item (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    trade_id TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('OFFERED', 'RECEIVED')),
+    name TEXT NOT NULL,
+    brand_model TEXT,
+    condition TEXT NOT NULL CHECK (condition IN ('NEW', 'LIKE_NEW', 'GOOD', 'FAIR', 'POOR', 'PARTS')),
+    estimated_value_minor INTEGER NOT NULL CHECK (estimated_value_minor >= 0),
+    value_low_minor INTEGER,
+    value_high_minor INTEGER,
+    currency_code TEXT NOT NULL,
+    confidence TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (confidence IN ('HIGH', 'MEDIUM', 'LOW')),
+    notes TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id),
+    FOREIGN KEY (trade_id) REFERENCES trade(id)
+);
+
+CREATE TABLE valuation_comparable (
+    id TEXT NOT NULL PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    trade_item_id TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    source_url TEXT,
+    observed_price_minor INTEGER NOT NULL CHECK (observed_price_minor >= 0),
+    currency_code TEXT NOT NULL,
+    observed_date_iso TEXT NOT NULL,
+    condition_note TEXT,
+    created_at_utc INTEGER NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at_utc INTEGER,
+    entity_version INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (workspace_id) REFERENCES local_workspace(id),
+    FOREIGN KEY (trade_item_id) REFERENCES trade_item(id)
+);

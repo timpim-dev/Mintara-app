@@ -6,6 +6,7 @@ import app.mintara.data.repository.SqlDelightDebtRepository
 import app.mintara.data.repository.SqlDelightFinanceLedgerRepository
 import app.mintara.data.repository.SqlDelightPrintEstimatorRepository
 import app.mintara.data.repository.SqlDelightSubscriptionRepository
+import app.mintara.data.repository.SqlDelightTradeRepository
 import app.mintara.data.repository.SqlDelightWorkspaceRepository
 import app.mintara.database.DatabaseDriverFactory
 import app.mintara.database.MintaraDatabase
@@ -15,6 +16,7 @@ import app.mintara.domain.repository.DebtRepository
 import app.mintara.domain.repository.FinanceLedgerRepository
 import app.mintara.domain.repository.PrintEstimatorRepository
 import app.mintara.domain.repository.SubscriptionRepository
+import app.mintara.domain.repository.TradeRepository
 import app.mintara.domain.repository.WorkspaceRepository
 
 class MintaraDependencies(driverFactory: DatabaseDriverFactory) {
@@ -26,4 +28,5 @@ class MintaraDependencies(driverFactory: DatabaseDriverFactory) {
     val commissionRepository: CommissionRepository = SqlDelightCommissionRepository(database)
     val debtRepository: DebtRepository = SqlDelightDebtRepository(database)
     val printEstimatorRepository: PrintEstimatorRepository = SqlDelightPrintEstimatorRepository(database)
+    val tradeRepository: TradeRepository = SqlDelightTradeRepository(database)
 }

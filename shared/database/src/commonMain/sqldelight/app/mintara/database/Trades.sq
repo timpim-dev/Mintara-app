@@ -1,0 +1,21 @@
+-- Trade Evaluator queries (schema v7+)
+
+selectTrades:
+SELECT * FROM trade
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY updated_at_utc DESC;
+
+insertTrade:
+INSERT INTO trade(
+    id, workspace_id, title, currency_code, additional_cash_offered_minor,
+    additional_cash_received_minor, fairness_tolerance_bps, total_offered_minor,
+    total_received_minor, difference_minor, ratio_bps, verdict, uncertainty_notes,
+    notes, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+insertTradeItem:
+INSERT INTO trade_item(
+    id, workspace_id, trade_id, side, name, brand_model, condition,
+    estimated_value_minor, value_low_minor, value_high_minor, currency_code,
+    confidence, notes, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
