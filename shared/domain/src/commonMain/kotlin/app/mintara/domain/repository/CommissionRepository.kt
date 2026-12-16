@@ -6,6 +6,7 @@ import app.mintara.domain.commissions.CommissionMessage
 import app.mintara.domain.commissions.CommissionPayment
 import app.mintara.domain.commissions.CommissionPaymentKind
 import app.mintara.domain.commissions.CommissionStatus
+import app.mintara.domain.commissions.CommissionType
 import app.mintara.domain.commissions.LocalCommissionLink
 import kotlinx.coroutines.flow.Flow
 
@@ -16,6 +17,17 @@ interface CommissionRepository {
     fun observeLinks(workspaceId: String): Flow<List<LocalCommissionLink>>
 
     suspend fun createCommission(commission: Commission, nowUtc: Long): Commission
+    suspend fun updateCommission(
+        workspaceId: String,
+        commissionId: String,
+        clientName: String,
+        clientContact: String?,
+        title: String,
+        type: CommissionType,
+        quotedPrice: Money,
+        nowUtc: Long,
+    )
+    suspend fun deleteCommission(workspaceId: String, commissionId: String, nowUtc: Long)
     suspend fun transitionStatus(workspaceId: String, commissionId: String, nextStatus: CommissionStatus, nowUtc: Long)
     suspend fun setStatusDirect(workspaceId: String, commissionId: String, status: CommissionStatus, nowUtc: Long)
     suspend fun sendMessage(
@@ -31,9 +43,12 @@ interface CommissionRepository {
         title: String,
         allowedTypes: String,
         nowUtc: Long,
+        overrideLinkId: String? = null,
+        overrideRawToken: String? = null,
     ): LocalCommissionLink
 
     suspend fun revokeLink(workspaceId: String, linkId: String)
+    suspend fun deleteLink(workspaceId: String, linkId: String)
 
     /**
      * Records a deposit, partial payment, installment, full payment, or refund.

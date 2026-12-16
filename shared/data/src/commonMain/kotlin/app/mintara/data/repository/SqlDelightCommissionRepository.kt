@@ -137,6 +137,42 @@ class SqlDelightCommissionRepository(
             commission
         }
 
+    override suspend fun updateCommission(
+        workspaceId: String,
+        commissionId: String,
+        clientName: String,
+        clientContact: String?,
+        title: String,
+        type: CommissionType,
+        quotedPrice: Money,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            require(clientName.isNotBlank() && title.isNotBlank()) { "Client and title required" }
+            database.commissionsQueries.updateCommissionDetails(
+                client_name = clientName.trim(),
+                client_contact = clientContact?.trim()?.ifEmpty { null },
+                title = title.trim(),
+                commission_type = type.name,
+                quoted_price_minor = quotedPrice.minorUnits,
+                updated_at_utc = nowUtc,
+                id = commissionId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
+    override suspend fun deleteCommission(workspaceId: String, commissionId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.commissionsQueries.softDeleteCommission(
+                deleted_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+                id = commissionId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
     override suspend fun transitionStatus(
         workspaceId: String,
         commissionId: String,
@@ -217,11 +253,13 @@ class SqlDelightCommissionRepository(
         title: String,
         allowedTypes: String,
         nowUtc: Long,
+        overrideLinkId: String?,
+        overrideRawToken: String?,
     ): LocalCommissionLink = withContext(ioDispatcher) {
         val link = LocalCommissionLink(
-            id = IdGenerator.newUuid(),
+            id = overrideLinkId ?: IdGenerator.newUuid(),
             workspaceId = workspaceId,
-            token = IdGenerator.randomHexToken(32),
+            token = overrideRawToken ?: IdGenerator.randomHexToken(32),
             title = title.trim().ifEmpty { "Commission Request" },
             allowedTypes = allowedTypes.trim().ifEmpty { "Art, 3D Print, Custom" },
             isActive = true,
@@ -241,6 +279,12 @@ class SqlDelightCommissionRepository(
     override suspend fun revokeLink(workspaceId: String, linkId: String) {
         withContext(ioDispatcher) {
             database.commissionsQueries.revokeLocalCommissionLink(id = linkId, workspace_id = workspaceId)
+        }
+    }
+
+    override suspend fun deleteLink(workspaceId: String, linkId: String) {
+        withContext(ioDispatcher) {
+            database.commissionsQueries.deleteLocalCommissionLink(id = linkId, workspace_id = workspaceId)
         }
     }
 

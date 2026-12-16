@@ -103,8 +103,22 @@ class LocalCloudSessionStore(
         }
     }
 
+    fun getPersonalAiKey(): String = runCatching {
+        keyStore?.getSecret(AI_KEY_ALIAS).orEmpty()
+    }.getOrDefault(AuthSessionUiMemory.fallbackAiKey)
+
+    fun savePersonalAiKey(rawKey: String) {
+        val clean = rawKey.trim()
+        AuthSessionUiMemory.fallbackAiKey = clean
+        AuthSessionUiMemory.hasPersonalAiKey = clean.isNotEmpty()
+        runCatching {
+            if (clean.isEmpty()) keyStore?.deleteSecret(AI_KEY_ALIAS) else keyStore?.putSecret(AI_KEY_ALIAS, clean)
+        }
+    }
+
     companion object {
         private const val TOKEN_ALIAS = "mintara.cloud.access_token"
+        private const val AI_KEY_ALIAS = "mintara.ai.personal_key"
     }
 }
 
@@ -115,6 +129,9 @@ class LocalCloudSessionStore(
 internal object AuthSessionUiMemory {
     var cachedAccount by mutableStateOf<ConnectedCloudAccount?>(null)
     var isAuthDialogOpen by mutableStateOf(false)
+    var isAiKeyDialogOpen by mutableStateOf(false)
+    var hasPersonalAiKey by mutableStateOf(false)
+    var fallbackAiKey: String = ""
     var currentDestination by mutableStateOf(MintaraDestination.HOME)
 
     var serverOption by mutableStateOf(0)

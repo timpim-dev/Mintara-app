@@ -19,3 +19,20 @@ INSERT INTO trade_item(
     estimated_value_minor, value_low_minor, value_high_minor, currency_code,
     confidence, notes, created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+
+updateTrade:
+UPDATE trade
+SET title = ?, currency_code = ?, total_offered_minor = ?, total_received_minor = ?,
+    difference_minor = ?, ratio_bps = ?, verdict = ?, uncertainty_notes = ?,
+    updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+softDeleteTradeItemsForTrade:
+UPDATE trade_item
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE trade_id = ? AND workspace_id = ?;
+
+softDeleteTrade:
+UPDATE trade
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;

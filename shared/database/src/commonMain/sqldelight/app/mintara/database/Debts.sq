@@ -21,6 +21,21 @@ UPDATE debt_record
 SET status = ?, updated_at_utc = ?, entity_version = entity_version + 1
 WHERE id = ? AND workspace_id = ?;
 
+updateDebtDetails:
+UPDATE debt_record
+SET counterparty_name = ?, direction = ?, principal_minor = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+softDeleteDebt:
+UPDATE debt_record
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+softDeleteSchedulesForDebt:
+UPDATE debt_adjustment_schedule
+SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE debt_id = ? AND workspace_id = ?;
+
 selectRepayments:
 SELECT * FROM repayment
 WHERE workspace_id = ? AND is_deleted = 0

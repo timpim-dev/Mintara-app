@@ -163,4 +163,39 @@ class SqlDelightPrintEstimatorRepository(
             )
             estimate
         }
+
+    override suspend fun updateEstimate(estimate: SavedPrintEstimate, nowUtc: Long): SavedPrintEstimate =
+        withContext(ioDispatcher) {
+            database.printEstimatorQueries.updatePrintEstimate(
+                title = estimate.title.trim(),
+                currency_code = estimate.currency.code,
+                estimated_grams_decimal = estimate.estimatedGrams.toPlainString(),
+                waste_grams_decimal = estimate.wasteGrams.toPlainString(),
+                print_duration_minutes = estimate.printDurationMinutes.toLong(),
+                failure_model = estimate.failureModel.name,
+                failure_rate_bps = estimate.failureRateBps,
+                pricing_mode = estimate.pricingMode.name,
+                target_rate_bps = estimate.targetRateBps,
+                total_cost_minor = estimate.totalCost.minorUnits,
+                suggested_price_minor = estimate.suggestedPrice.minorUnits,
+                expected_profit_minor = estimate.expectedProfit.minorUnits,
+                profit_margin_bps = estimate.profitMarginBps,
+                assumptions_text = estimate.assumptionsText,
+                updated_at_utc = nowUtc,
+                id = estimate.id,
+                workspace_id = estimate.workspaceId,
+            )
+            estimate
+        }
+
+    override suspend fun deleteEstimate(workspaceId: String, estimateId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.printEstimatorQueries.softDeletePrintEstimate(
+                deleted_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+                id = estimateId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
 }

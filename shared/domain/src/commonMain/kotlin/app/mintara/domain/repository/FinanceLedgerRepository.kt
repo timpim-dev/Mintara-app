@@ -55,6 +55,15 @@ interface FinanceLedgerRepository {
 
     suspend fun recordTransaction(request: NewTransactionRequest): LedgerTransaction
 
+    suspend fun updateTransaction(
+        workspaceId: String,
+        transactionId: String,
+        kind: TransactionKind,
+        amount: Money,
+        payee: String?,
+        nowUtc: Long,
+    )
+
     suspend fun deleteTransaction(workspaceId: String, transactionId: String, nowUtc: Long)
 
     suspend fun recordTransfer(
@@ -96,6 +105,14 @@ interface FinanceLedgerRepository {
         alertThresholdPct: Int,
         nowUtc: Long,
     ): Budget
+
+    suspend fun updateBudget(
+        workspaceId: String,
+        budgetId: String,
+        name: String,
+        limit: Money,
+        nowUtc: Long,
+    )
 
     suspend fun deleteBudget(workspaceId: String, budgetId: String, nowUtc: Long)
 

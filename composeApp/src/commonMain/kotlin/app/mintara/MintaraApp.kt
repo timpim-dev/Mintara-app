@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
@@ -223,6 +224,12 @@ fun MintaraApp(deps: MintaraDependencies) {
                 connectedAccount = connectedAccount,
                 onDismiss = { AuthSessionUiMemory.isAuthDialogOpen = false },
                 onAccountChange = onAccountChange,
+            )
+        }
+        if (AuthSessionUiMemory.isAiKeyDialogOpen) {
+            AiApiKeyConfigDialog(
+                sessionStore = deps.cloudSessionStore,
+                onDismiss = { AuthSessionUiMemory.isAiKeyDialogOpen = false },
             )
         }
     }
@@ -812,6 +819,7 @@ private fun DashboardTopBrandBar(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun SettingsShellScreen(
     appearance: AppearanceHostState,
@@ -895,6 +903,15 @@ private fun SettingsShellScreen(
                     },
                 )
             }
+        }
+        item {
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.Key,
+                title = "AI Price Estimator API Key",
+                subtitle = "Configure personal Gemini (AIza…) or OpenAI (sk-…) key for Trade Evaluator",
+                position = GroupPosition.SINGLE,
+                onClick = { AuthSessionUiMemory.isAiKeyDialogOpen = true },
+            )
         }
         item {
             MintaraGroupedCardRow(

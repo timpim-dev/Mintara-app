@@ -12,9 +12,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +64,8 @@ internal fun LazyListScope.owedTabItems(
     onPeriodsChange: (Int) -> Unit,
     onAddDebt: () -> Unit,
     onRecordRepayment: (DebtRecord) -> Unit,
+    onEditDebt: (DebtRecord) -> Unit,
+    onDeleteDebt: (String) -> Unit,
 ) {
     val owedToMe = DebtRepaymentEngine.summarizeOpenByCurrency(debts, repayments, DebtDirection.THEY_OWE_ME)
     val iOwe = DebtRepaymentEngine.summarizeOpenByCurrency(debts, repayments, DebtDirection.I_OWE_THEM)
@@ -127,6 +133,8 @@ internal fun LazyListScope.owedTabItems(
                 schedule = schedules[debt.id],
                 elapsedPeriodsPreview = elapsedPeriodsPreview,
                 onRecordRepayment = { onRecordRepayment(debt) },
+                onEditDebt = { onEditDebt(debt) },
+                onDeleteDebt = { onDeleteDebt(debt.id) },
             )
         }
     }
@@ -147,6 +155,8 @@ private fun OwedRecordCard(
     schedule: DebtAdjustmentSchedule?,
     elapsedPeriodsPreview: Int,
     onRecordRepayment: () -> Unit,
+    onEditDebt: () -> Unit,
+    onDeleteDebt: () -> Unit,
 ) {
     val breakdown = DebtRepaymentEngine.computeBreakdown(
         debt = debt,
@@ -177,6 +187,12 @@ private fun OwedRecordCard(
                 )
             }
             MintaraStatusBadge(label = breakdown.derivedStatus.label, tone = tone)
+            IconButton(onClick = onEditDebt) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Edit owed record")
+            }
+            IconButton(onClick = onDeleteDebt) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete owed record")
+            }
         }
         Spacer(modifier = Modifier.height(MintaraSpacing.sm))
         Text(
@@ -302,6 +318,51 @@ internal fun AddDebtDialog(
                     }
                 },
             ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EditDebtDialog(
+    debt: DebtRecord,
+    onDismiss: () -> Unit,
+    onSave: (String, DebtDirection, Money) -> Unit,
+) {
+    var name by remember(debt.id) { mutableStateOf(debt.counterpartyName) }
+    var direction by remember(debt.id) { mutableStateOf(debt.direction) }
+    var amountStr by remember(debt.id) { mutableStateOf(debt.principal.formatPlain().substringBefore(' ')) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Owed Record") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Person / Organization") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DebtDirection.entries.forEach { d ->
+                        FilterChip(selected = direction == d, onClick = { direction = d }, label = { Text(d.label) })
+                    }
+                }
+                OutlinedTextField(
+                    value = amountStr,
+                    onValueChange = { amountStr = it },
+                    label = { Text("Principal (${debt.principal.currency.code})") },
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val principal = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
+                if (name.isBlank() || principal == null || !principal.isPositive) {
+                    error = "Enter name and positive principal"
+                } else {
+                    onSave(name, direction, principal)
+                }
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

@@ -108,6 +108,30 @@ class SqlDelightSubscriptionRepository(
             subscription
         }
 
+    override suspend fun updateSubscription(
+        workspaceId: String,
+        subscriptionId: String,
+        name: String,
+        amount: Money,
+        intervalUnit: BillingIntervalUnit,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Subscription name must not be empty" }
+            require(amount.isPositive) { "Subscription amount must be positive" }
+            database.subscriptionsQueries.updateSubscriptionDetails(
+                name = trimmed,
+                provider_name = trimmed,
+                amount_minor = amount.minorUnits,
+                interval_unit = intervalUnit.name,
+                updated_at_utc = nowUtc,
+                id = subscriptionId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
     override suspend fun updateStatus(
         workspaceId: String,
         subscriptionId: String,

@@ -13,4 +13,6 @@ interface PrintEstimatorRepository {
     suspend fun saveFilament(filament: FilamentRecord, nowUtc: Long): FilamentRecord
     suspend fun savePrinterProfile(profile: PrinterProfile, nowUtc: Long): PrinterProfile
     suspend fun saveEstimate(estimate: SavedPrintEstimate, nowUtc: Long): SavedPrintEstimate
+    suspend fun updateEstimate(estimate: SavedPrintEstimate, nowUtc: Long): SavedPrintEstimate
+    suspend fun deleteEstimate(workspaceId: String, estimateId: String, nowUtc: Long)
 }

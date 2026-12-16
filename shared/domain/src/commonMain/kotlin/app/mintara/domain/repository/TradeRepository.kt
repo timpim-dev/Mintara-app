@@ -13,4 +13,12 @@ interface TradeRepository {
         additionalCashReceivedMinor: Long = 0L,
         nowUtc: Long,
     ): SavedTradeEvaluation
+
+    suspend fun updateTrade(
+        evaluation: SavedTradeEvaluation,
+        items: List<TradeItemInput>,
+        nowUtc: Long,
+    ): SavedTradeEvaluation
+
+    suspend fun deleteTrade(workspaceId: String, tradeId: String, nowUtc: Long)
 }

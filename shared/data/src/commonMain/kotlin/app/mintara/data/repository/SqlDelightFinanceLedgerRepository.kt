@@ -255,6 +255,27 @@ class SqlDelightFinanceLedgerRepository(
             )
         }
 
+    override suspend fun updateTransaction(
+        workspaceId: String,
+        transactionId: String,
+        kind: TransactionKind,
+        amount: Money,
+        payee: String?,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            require(amount.isPositive) { "Transaction amount must be positive" }
+            database.mintaraQueries.updateTransaction(
+                kind = kind.name,
+                amount_minor = amount.minorUnits,
+                payee = payee?.trim()?.ifEmpty { null },
+                updated_at_utc = nowUtc,
+                id = transactionId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
     override suspend fun deleteTransaction(workspaceId: String, transactionId: String, nowUtc: Long) {
         withContext(ioDispatcher) {
             database.mintaraQueries.softDeleteTransaction(
@@ -454,6 +475,27 @@ class SqlDelightFinanceLedgerRepository(
             rolloverEnabled = rolloverEnabled,
             alertThresholdPct = alertThresholdPct,
         )
+    }
+
+    override suspend fun updateBudget(
+        workspaceId: String,
+        budgetId: String,
+        name: String,
+        limit: Money,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Budget name must not be empty" }
+            require(limit.isPositive) { "Budget limit must be positive" }
+            database.mintaraQueries.updateBudget(
+                name = trimmed,
+                limit_minor = limit.minorUnits,
+                updated_at_utc = nowUtc,
+                id = budgetId,
+                workspace_id = workspaceId,
+            )
+        }
     }
 
     override suspend fun deleteBudget(workspaceId: String, budgetId: String, nowUtc: Long) {

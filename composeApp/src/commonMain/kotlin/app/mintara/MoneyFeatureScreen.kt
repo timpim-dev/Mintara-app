@@ -85,6 +85,7 @@ private enum class MoneyDialog {
     SUBSCRIPTION,
 }
 
+@Suppress("LongMethod")
 @Composable
 fun MoneyFeatureScreen(
     state: WorkspaceFinanceState,
@@ -95,6 +96,9 @@ fun MoneyFeatureScreen(
     var activeDialog by remember { mutableStateOf<MoneyDialog?>(null) }
     var editingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
     var deletingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
+    var editingTx by remember { mutableStateOf<LedgerTransaction?>(null) }
+    var editingBudget by remember { mutableStateOf<Budget?>(null) }
+    var editingSub by remember { mutableStateOf<Subscription?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -128,6 +132,7 @@ fun MoneyFeatureScreen(
                 accounts = state.accounts,
                 transactions = state.transactions,
                 onAddTransaction = { activeDialog = MoneyDialog.TRANSACTION },
+                onEditTransaction = { editingTx = it },
                 onDeleteTransaction = { txId ->
                     scope.launch {
                         repository.deleteTransaction(
@@ -142,11 +147,19 @@ fun MoneyFeatureScreen(
                 budgets = state.budgets,
                 transactions = state.transactions,
                 onAddBudget = { activeDialog = MoneyDialog.BUDGET },
+                onEditBudget = { editingBudget = it },
+                onDeleteBudget = { bId ->
+                    scope.launch { repository.deleteBudget(state.workspace.id, bId, MintaraClock.nowEpochMillis()) }
+                },
             )
             MoneyTab.SUBSCRIPTIONS -> subscriptionsTabItems(
                 subscriptions = state.subscriptions,
                 candidates = state.subscriptionCandidates,
                 onAddSubscription = { activeDialog = MoneyDialog.SUBSCRIPTION },
+                onEditSubscription = { editingSub = it },
+                onDeleteSubscription = { subId ->
+                    scope.launch { subscriptionRepository.deleteSubscription(state.workspace.id, subId, MintaraClock.nowEpochMillis()) }
+                },
                 onScanLocalTransactions = {
                     scope.launch { subscriptionRepository.runLocalFinderScan(state.workspace.id, MintaraClock.nowEpochMillis()) }
                 },
@@ -176,6 +189,17 @@ fun MoneyFeatureScreen(
         deletingAccount = deletingAccount,
         onDismissEdit = { editingAccount = null },
         onDismissDelete = { deletingAccount = null },
+    )
+    MoneyItemEditDialogsHost(
+        workspaceId = state.workspace.id,
+        repository = repository,
+        subscriptionRepository = subscriptionRepository,
+        editingTx = editingTx,
+        editingBudget = editingBudget,
+        editingSub = editingSub,
+        onDismissTx = { editingTx = null },
+        onDismissBudget = { editingBudget = null },
+        onDismissSub = { editingSub = null },
     )
 }
 
@@ -252,6 +276,7 @@ private fun LazyListScope.transactionsTabItems(
     accounts: List<FinancialAccount>,
     transactions: List<LedgerTransaction>,
     onAddTransaction: () -> Unit,
+    onEditTransaction: (LedgerTransaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
 ) {
     val summary = LedgerAccountingEngine.summarizePeriodByCurrency(transactions, 0L, Long.MAX_VALUE).values.firstOrNull()
@@ -301,6 +326,11 @@ private fun LazyListScope.transactionsTabItems(
                             text = tx.amount.formatPlain(),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
+                        if (tx.transferId == null) {
+                            IconButton(onClick = { onEditTransaction(tx) }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit transaction")
+                            }
+                        }
                         IconButton(onClick = { onDeleteTransaction(tx.id) }) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete transaction")
                         }
@@ -323,6 +353,8 @@ private fun LazyListScope.budgetsTabItems(
     budgets: List<Budget>,
     transactions: List<LedgerTransaction>,
     onAddBudget: () -> Unit,
+    onEditBudget: (Budget) -> Unit,
+    onDeleteBudget: (String) -> Unit,
 ) {
     if (budgets.isEmpty()) {
         item {
@@ -349,8 +381,15 @@ private fun LazyListScope.budgetsTabItems(
                     Text(
                         text = budget.name,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f),
                     )
                     MintaraStatusBadge(label = statusText, tone = tone)
+                    IconButton(onClick = { onEditBudget(budget) }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit budget")
+                    }
+                    IconButton(onClick = { onDeleteBudget(budget.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete budget")
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(

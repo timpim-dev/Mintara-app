@@ -112,6 +112,48 @@ class SqlDelightDebtRepository(
             debt
         }
 
+    override suspend fun updateDebt(
+        workspaceId: String,
+        debtId: String,
+        counterpartyName: String,
+        direction: DebtDirection,
+        principal: Money,
+        nowUtc: Long,
+    ) {
+        withContext(ioDispatcher) {
+            val trimmed = counterpartyName.trim()
+            require(trimmed.isNotEmpty()) { "Name must not be empty" }
+            require(principal.isPositive) { "Principal must be positive" }
+            database.debtsQueries.updateDebtDetails(
+                counterparty_name = trimmed,
+                direction = direction.name,
+                principal_minor = principal.minorUnits,
+                updated_at_utc = nowUtc,
+                id = debtId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
+    override suspend fun deleteDebt(workspaceId: String, debtId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.transaction {
+                database.debtsQueries.softDeleteSchedulesForDebt(
+                    deleted_at_utc = nowUtc,
+                    updated_at_utc = nowUtc,
+                    debt_id = debtId,
+                    workspace_id = workspaceId,
+                )
+                database.debtsQueries.softDeleteDebt(
+                    deleted_at_utc = nowUtc,
+                    updated_at_utc = nowUtc,
+                    id = debtId,
+                    workspace_id = workspaceId,
+                )
+            }
+        }
+    }
+
     override suspend fun saveAdjustmentSchedule(
         workspaceId: String,
         debtId: String,

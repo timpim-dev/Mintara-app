@@ -13,10 +13,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,11 +52,14 @@ import app.mintara.domain.subscriptions.BillingIntervalUnit
 import app.mintara.domain.subscriptions.RecurrenceEngine
 import app.mintara.domain.subscriptions.Subscription
 import app.mintara.domain.subscriptions.SubscriptionCandidate
+import kotlinx.coroutines.launch
 
 internal fun LazyListScope.subscriptionsTabItems(
     subscriptions: List<Subscription>,
     candidates: List<SubscriptionCandidate>,
     onAddSubscription: () -> Unit,
+    onEditSubscription: (Subscription) -> Unit,
+    onDeleteSubscription: (String) -> Unit,
     onScanLocalTransactions: () -> Unit,
     onConfirmCandidate: (String) -> Unit,
     onDismissCandidate: (String) -> Unit,
@@ -115,10 +122,18 @@ internal fun LazyListScope.subscriptionsTabItems(
                 subtitle = "${sub.intervalUnit.label} • Next: ${sub.nextBillingDateIso}",
                 position = GroupPosition.SINGLE,
                 trailing = {
-                    Text(
-                        text = sub.amount.formatPlain(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = sub.amount.formatPlain(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        IconButton(onClick = { onEditSubscription(sub) }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit subscription")
+                        }
+                        IconButton(onClick = { onDeleteSubscription(sub.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete subscription")
+                        }
+                    }
                 },
             )
         }
@@ -193,6 +208,184 @@ internal fun AddSubscriptionDialog(
                     }
                 },
             ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MoneyItemEditDialogsHost(
+    workspaceId: String,
+    repository: app.mintara.domain.repository.FinanceLedgerRepository,
+    subscriptionRepository: app.mintara.domain.repository.SubscriptionRepository,
+    editingTx: app.mintara.domain.model.LedgerTransaction?,
+    editingBudget: app.mintara.domain.model.Budget?,
+    editingSub: Subscription?,
+    onDismissTx: () -> Unit,
+    onDismissBudget: () -> Unit,
+    onDismissSub: () -> Unit,
+) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    editingTx?.let { tx ->
+        EditTransactionDialog(
+            tx = tx,
+            onDismiss = onDismissTx,
+            onSave = { kind, amount, payee ->
+                scope.launch {
+                    val now = app.mintara.core.time.MintaraClock.nowEpochMillis()
+                    repository.updateTransaction(workspaceId, tx.id, kind, amount, payee, now)
+                    onDismissTx()
+                }
+            },
+        )
+    }
+    editingBudget?.let { b ->
+        EditBudgetDialog(
+            budget = b,
+            onDismiss = onDismissBudget,
+            onSave = { name, limit ->
+                scope.launch {
+                    repository.updateBudget(workspaceId, b.id, name, limit, app.mintara.core.time.MintaraClock.nowEpochMillis())
+                    onDismissBudget()
+                }
+            },
+        )
+    }
+    editingSub?.let { sub ->
+        EditSubscriptionDialog(
+            sub = sub,
+            onDismiss = onDismissSub,
+            onSave = { name, amount, unit ->
+                scope.launch {
+                    val now = app.mintara.core.time.MintaraClock.nowEpochMillis()
+                    subscriptionRepository.updateSubscription(workspaceId, sub.id, name, amount, unit, now)
+                    onDismissSub()
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditTransactionDialog(
+    tx: app.mintara.domain.model.LedgerTransaction,
+    onDismiss: () -> Unit,
+    onSave: (app.mintara.domain.model.TransactionKind, Money, String) -> Unit,
+) {
+    var kind by remember(tx.id) { mutableStateOf(tx.kind) }
+    var amountStr by remember(tx.id) { mutableStateOf(tx.amount.formatPlain().substringBefore(' ')) }
+    var payee by remember(tx.id) { mutableStateOf(tx.payee.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Transaction") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        app.mintara.domain.model.TransactionKind.EXPENSE,
+                        app.mintara.domain.model.TransactionKind.INCOME,
+                        app.mintara.domain.model.TransactionKind.REFUND,
+                    ).forEach { k ->
+                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.name) })
+                    }
+                }
+                OutlinedTextField(
+                    value = amountStr,
+                    onValueChange = { amountStr = it },
+                    label = { Text("Amount (${tx.amount.currency.code})") },
+                )
+                OutlinedTextField(value = payee, onValueChange = { payee = it }, label = { Text("Payee / Merchant") })
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = runCatching { Money.parse(amountStr, tx.amount.currency) }.getOrNull()
+                if (parsed == null || !parsed.isPositive) error = "Enter valid positive amount" else onSave(kind, parsed, payee)
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun EditBudgetDialog(
+    budget: app.mintara.domain.model.Budget,
+    onDismiss: () -> Unit,
+    onSave: (String, Money) -> Unit,
+) {
+    var name by remember(budget.id) { mutableStateOf(budget.name) }
+    var limitStr by remember(budget.id) { mutableStateOf(budget.limit.formatPlain().substringBefore(' ')) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Budget") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Budget name") })
+                OutlinedTextField(
+                    value = limitStr,
+                    onValueChange = { limitStr = it },
+                    label = { Text("Limit (${budget.limit.currency.code})") },
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = runCatching { Money.parse(limitStr, budget.limit.currency) }.getOrNull()
+                if (name.isBlank() || parsed == null || !parsed.isPositive) error = "Valid name & limit required" else onSave(name, parsed)
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditSubscriptionDialog(
+    sub: Subscription,
+    onDismiss: () -> Unit,
+    onSave: (String, Money, BillingIntervalUnit) -> Unit,
+) {
+    var name by remember(sub.id) { mutableStateOf(sub.name) }
+    var amountStr by remember(sub.id) { mutableStateOf(sub.amount.formatPlain().substringBefore(' ')) }
+    var unit by remember(sub.id) { mutableStateOf(sub.intervalUnit) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Subscription") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name / Provider") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(BillingIntervalUnit.WEEKLY, BillingIntervalUnit.MONTHLY, BillingIntervalUnit.ANNUAL).forEach { u ->
+                        FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
+                    }
+                }
+                OutlinedTextField(
+                    value = amountStr,
+                    onValueChange = { amountStr = it },
+                    label = { Text("Amount (${sub.amount.currency.code})") },
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = runCatching { Money.parse(amountStr, sub.amount.currency) }.getOrNull()
+                if (name.isBlank() || parsed == null || !parsed.isPositive) {
+                    error = "Valid name & amount required"
+                } else {
+                    onSave(name, parsed, unit)
+                }
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

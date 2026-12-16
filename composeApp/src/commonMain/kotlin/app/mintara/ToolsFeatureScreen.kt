@@ -14,8 +14,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +67,7 @@ private enum class ToolsTab(val label: String) {
     OWED_INTEREST("Owed & %"),
 }
 
+@Suppress("LongMethod")
 @Composable
 fun ToolsFeatureScreen(
     workspaceId: String,
@@ -73,6 +79,8 @@ fun ToolsFeatureScreen(
     var elapsedPeriodsPreview by remember { mutableStateOf(1) }
     var showAddDebt by remember { mutableStateOf(false) }
     var repayTarget by remember { mutableStateOf<DebtRecord?>(null) }
+    var editDebtTarget by remember { mutableStateOf<DebtRecord?>(null) }
+    var editingPrint by remember { mutableStateOf<SavedPrintEstimate?>(null) }
     val scope = rememberCoroutineScope()
 
     val savedEstimates = if (selectedTab == ToolsTab.PRINT_ESTIMATOR) {
@@ -129,25 +137,37 @@ fun ToolsFeatureScreen(
                 onPeriodsChange = { elapsedPeriodsPreview = it },
                 onAddDebt = { showAddDebt = true },
                 onRecordRepayment = { repayTarget = it },
+                onEditDebt = { editDebtTarget = it },
+                onDeleteDebt = { debtId ->
+                    scope.launch { deps.debtRepository.deleteDebt(workspaceId, debtId, MintaraClock.nowEpochMillis()) }
+                },
             )
             ToolsTab.TRADE_EVALUATOR -> tradeEvaluatorTabItems(
                 workspaceId = workspaceId,
+                deps = deps,
                 savedTrades = savedTrades,
                 connectedAccount = connectedAccount,
                 onOpenAccountAuth = onOpenAccountAuth,
-                onSaveTrade = { eval, items ->
-                    scope.launch {
-                        deps.tradeRepository.saveTrade(eval, items, nowUtc = MintaraClock.nowEpochMillis())
-                    }
-                },
             )
             ToolsTab.PRINT_ESTIMATOR -> printEstimatorTabItems(
                 workspaceId = workspaceId,
                 savedEstimates = savedEstimates,
-                onSaveEstimate = { est ->
+                editingPrint = editingPrint,
+                onSelectEdit = { editingPrint = it },
+                onSaveOrUpdateEstimate = { est, isUpdate ->
                     scope.launch {
-                        deps.printEstimatorRepository.saveEstimate(est, nowUtc = MintaraClock.nowEpochMillis())
+                        val now = MintaraClock.nowEpochMillis()
+                        if (isUpdate) {
+                            deps.printEstimatorRepository.updateEstimate(est, nowUtc = now)
+                            editingPrint = null
+                        } else {
+                            deps.printEstimatorRepository.saveEstimate(est, nowUtc = now)
+                        }
                     }
+                },
+                onDeleteEstimate = { estId ->
+                    if (editingPrint?.id == estId) editingPrint = null
+                    scope.launch { deps.printEstimatorRepository.deleteEstimate(workspaceId, estId, MintaraClock.nowEpochMillis()) }
                 },
             )
         }
@@ -158,22 +178,29 @@ fun ToolsFeatureScreen(
         deps = deps,
         showAddDebt = showAddDebt,
         repayTarget = repayTarget,
+        editDebtTarget = editDebtTarget,
         onDismissAdd = { showAddDebt = false },
         onDismissRepay = { repayTarget = null },
+        onDismissEdit = { editDebtTarget = null },
     )
 }
 
 private fun LazyListScope.printEstimatorTabItems(
     workspaceId: String,
     savedEstimates: List<SavedPrintEstimate>,
-    onSaveEstimate: (SavedPrintEstimate) -> Unit,
+    editingPrint: SavedPrintEstimate?,
+    onSelectEdit: (SavedPrintEstimate?) -> Unit,
+    onSaveOrUpdateEstimate: (SavedPrintEstimate, Boolean) -> Unit,
+    onDeleteEstimate: (String) -> Unit,
 ) {
     item {
         PrintEstimatorCalculatorCard(
+            editingPrint = editingPrint,
+            onCancelEdit = { onSelectEdit(null) },
             onSaveEstimate = { input, result ->
-                onSaveEstimate(
+                onSaveOrUpdateEstimate(
                     SavedPrintEstimate(
-                        id = IdGenerator.newUuid(),
+                        id = editingPrint?.id ?: IdGenerator.newUuid(),
                         workspaceId = workspaceId,
                         title = input.title.ifBlank { "Untitled Print" },
                         currency = input.currency,
@@ -190,6 +217,7 @@ private fun LazyListScope.printEstimatorTabItems(
                         profitMarginBps = result.profitMarginBps,
                         assumptionsText = result.assumptionsExplanation,
                     ),
+                    editingPrint != null,
                 )
             },
         )
@@ -200,13 +228,22 @@ private fun LazyListScope.printEstimatorTabItems(
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.BookmarkAdded,
                 title = est.title,
-                subtitle = "Cost: ${est.totalCost.formatPlain()} • Margin: ${est.profitMarginBps / 100}%",
+                subtitle = "Cost: ${est.totalCost.formatPlain()} • Margin: ${est.profitMarginBps / 100}% • ${est.printDurationMinutes}m",
                 position = GroupPosition.SINGLE,
+                onClick = { onSelectEdit(est) },
                 trailing = {
-                    Text(
-                        est.suggestedPrice.formatPlain(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            est.suggestedPrice.formatPlain(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                        IconButton(onClick = { onSelectEdit(est) }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit saved print")
+                        }
+                        IconButton(onClick = { onDeleteEstimate(est.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete saved print")
+                        }
+                    }
                 },
             )
         }
@@ -219,8 +256,10 @@ private fun ToolsDebtDialogsHost(
     deps: MintaraDependencies,
     showAddDebt: Boolean,
     repayTarget: DebtRecord?,
+    editDebtTarget: DebtRecord?,
     onDismissAdd: () -> Unit,
     onDismissRepay: () -> Unit,
+    onDismissEdit: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     if (showAddDebt) {
@@ -273,20 +312,35 @@ private fun ToolsDebtDialogsHost(
             },
         )
     }
+    editDebtTarget?.let { target ->
+        EditDebtDialog(
+            debt = target,
+            onDismiss = onDismissEdit,
+            onSave = { name, dir, principal ->
+                scope.launch {
+                    deps.debtRepository.updateDebt(workspaceId, target.id, name, dir, principal, MintaraClock.nowEpochMillis())
+                    onDismissEdit()
+                }
+            },
+        )
+    }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun PrintEstimatorCalculatorCard(
+    editingPrint: SavedPrintEstimate?,
+    onCancelEdit: () -> Unit,
     onSaveEstimate: (PrintEstimateInput, PrintEstimateResult) -> Unit,
 ) {
     val currencies = listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP)
-    var title by remember { mutableStateOf("Custom Print") }
-    var currency by remember { mutableStateOf(CurrencyCode.USD) }
-    var spoolPriceStr by remember { mutableStateOf("24.00") }
-    var gramsStr by remember { mutableStateOf("120") }
-    var minutesStr by remember { mutableStateOf("180") }
-    var failureModel by remember { mutableStateOf(FailureModel.ADDED_WASTE_PCT) }
-    var pricingMode by remember { mutableStateOf(PricingMode.TARGET_MARKUP) }
+    var title by remember(editingPrint?.id) { mutableStateOf(editingPrint?.title ?: "Custom Print") }
+    var currency by remember(editingPrint?.id) { mutableStateOf(editingPrint?.currency ?: CurrencyCode.USD) }
+    var spoolPriceStr by remember(editingPrint?.id) { mutableStateOf("24.00") }
+    var gramsStr by remember(editingPrint?.id) { mutableStateOf(editingPrint?.estimatedGrams?.toPlainString() ?: "120") }
+    var minutesStr by remember(editingPrint?.id) { mutableStateOf(editingPrint?.printDurationMinutes?.toString() ?: "180") }
+    var failureModel by remember(editingPrint?.id) { mutableStateOf(editingPrint?.failureModel ?: FailureModel.ADDED_WASTE_PCT) }
+    var pricingMode by remember(editingPrint?.id) { mutableStateOf(editingPrint?.pricingMode ?: PricingMode.TARGET_MARKUP) }
 
     val computed = remember(title, currency, spoolPriceStr, gramsStr, minutesStr, failureModel, pricingMode) {
         runCatching {
@@ -371,10 +425,15 @@ private fun PrintEstimatorCalculatorCard(
         }
         computed?.let { (input, res) ->
             MintaraExpressiveCtaButton(
-                label = "Save Print Estimate",
+                label = if (editingPrint != null) "Update Saved Print (${editingPrint.title})" else "Save Print Estimate",
                 icon = Icons.Outlined.Save,
                 onClick = { onSaveEstimate(input, res) },
             )
+            if (editingPrint != null) {
+                OutlinedButton(onClick = onCancelEdit, modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel Editing")
+                }
+            }
         }
     }
 }

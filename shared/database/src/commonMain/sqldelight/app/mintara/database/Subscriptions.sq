@@ -18,6 +18,11 @@ UPDATE subscription
 SET status = ?, updated_at_utc = ?, entity_version = entity_version + 1
 WHERE id = ? AND workspace_id = ?;
 
+updateSubscriptionDetails:
+UPDATE subscription
+SET name = ?, provider_name = ?, amount_minor = ?, interval_unit = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
 softDeleteSubscription:
 UPDATE subscription
 SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1

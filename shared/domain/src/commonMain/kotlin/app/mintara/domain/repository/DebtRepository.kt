@@ -1,6 +1,8 @@
 package app.mintara.domain.repository
 
+import app.mintara.core.money.Money
 import app.mintara.domain.debts.DebtAdjustmentSchedule
+import app.mintara.domain.debts.DebtDirection
 import app.mintara.domain.debts.DebtRecord
 import app.mintara.domain.debts.RepaymentEntry
 import kotlinx.coroutines.flow.Flow
@@ -11,6 +13,15 @@ interface DebtRepository {
     fun observeSchedules(workspaceId: String): Flow<Map<String, DebtAdjustmentSchedule>>
 
     suspend fun createDebt(debt: DebtRecord, nowUtc: Long): DebtRecord
+    suspend fun updateDebt(
+        workspaceId: String,
+        debtId: String,
+        counterpartyName: String,
+        direction: DebtDirection,
+        principal: Money,
+        nowUtc: Long,
+    )
+    suspend fun deleteDebt(workspaceId: String, debtId: String, nowUtc: Long)
     suspend fun saveAdjustmentSchedule(
         workspaceId: String,
         debtId: String,

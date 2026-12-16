@@ -98,4 +98,71 @@ class SqlDelightTradeRepository(
         }
         evaluation
     }
+
+    override suspend fun updateTrade(
+        evaluation: SavedTradeEvaluation,
+        items: List<TradeItemInput>,
+        nowUtc: Long,
+    ): SavedTradeEvaluation = withContext(ioDispatcher) {
+        database.transaction {
+            database.tradesQueries.updateTrade(
+                title = evaluation.title.trim(),
+                currency_code = evaluation.currency.code,
+                total_offered_minor = evaluation.totalOffered.minorUnits,
+                total_received_minor = evaluation.totalReceived.minorUnits,
+                difference_minor = evaluation.difference.minorUnits,
+                ratio_bps = evaluation.valueRatioBps,
+                verdict = evaluation.verdict.name,
+                uncertainty_notes = evaluation.uncertaintyDisclosure,
+                updated_at_utc = nowUtc,
+                id = evaluation.id,
+                workspace_id = evaluation.workspaceId,
+            )
+            database.tradesQueries.softDeleteTradeItemsForTrade(
+                deleted_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+                trade_id = evaluation.id,
+                workspace_id = evaluation.workspaceId,
+            )
+            items.forEach { item ->
+                database.tradesQueries.insertTradeItem(
+                    id = IdGenerator.newUuid(),
+                    workspace_id = evaluation.workspaceId,
+                    trade_id = evaluation.id,
+                    side = item.side.name,
+                    name = item.name.trim(),
+                    brand_model = item.brandModel,
+                    condition = item.condition.name,
+                    estimated_value_minor = item.estimatedValue.minorUnits,
+                    value_low_minor = item.valueLow?.minorUnits,
+                    value_high_minor = item.valueHigh?.minorUnits,
+                    currency_code = item.estimatedValue.currency.code,
+                    confidence = item.confidence.name,
+                    notes = item.notes,
+                    created_at_utc = nowUtc,
+                    updated_at_utc = nowUtc,
+                )
+            }
+        }
+        evaluation
+    }
+
+    override suspend fun deleteTrade(workspaceId: String, tradeId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.transaction {
+                database.tradesQueries.softDeleteTradeItemsForTrade(
+                    deleted_at_utc = nowUtc,
+                    updated_at_utc = nowUtc,
+                    trade_id = tradeId,
+                    workspace_id = workspaceId,
+                )
+                database.tradesQueries.softDeleteTrade(
+                    deleted_at_utc = nowUtc,
+                    updated_at_utc = nowUtc,
+                    id = tradeId,
+                    workspace_id = workspaceId,
+                )
+            }
+        }
+    }
 }
