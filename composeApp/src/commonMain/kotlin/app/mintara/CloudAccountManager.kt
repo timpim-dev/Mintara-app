@@ -131,6 +131,18 @@ object CloudAuthClient {
         }
     }
 
+    internal fun normalizeHttpsBase(rawUrl: String): String {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        val withScheme = if (!trimmed.contains("://") && trimmed.isNotBlank()) "https://$trimmed" else trimmed
+        require(withScheme.startsWith("https://") && withScheme.length > "https://".length) {
+            "Enter a valid HTTPS server URL"
+        }
+        return withScheme
+    }
+
+    internal fun candidateApiBases(cleanBase: String): List<String> =
+        if (cleanBase.endsWith("/api")) listOf(cleanBase) else listOf("$cleanBase/api", cleanBase)
+
     suspend fun authenticate(
         mode: BackendMode,
         apiBaseUrl: String,
@@ -138,27 +150,25 @@ object CloudAuthClient {
         password: String,
         isRegister: Boolean,
     ): Result<CloudAuthOutcome> = runCatching {
-        val cleanBase = apiBaseUrl.trim().trimEnd('/')
-        require(cleanBase.startsWith("https://")) { "Backend URL must use HTTPS" }
+        val cleanBase = normalizeHttpsBase(apiBaseUrl)
         require(email.contains("@")) { "Enter a valid email address" }
         require(password.length >= 8) { "Password must be at least 8 characters" }
 
         val client = createClient()
         try {
-            val endpoint = if (isRegister) "$cleanBase/v1/auth/register" else "$cleanBase/v1/auth/login"
-            val response = client.post(endpoint) {
-                contentType(ContentType.Application.Json)
-                if (isRegister) {
-                    setBody(RemoteRegisterBody(email = email.trim(), password = password))
-                } else {
-                    setBody(RemoteLoginBody(email = email.trim(), password = password))
-                }
+            val candidates = if (mode == BackendMode.SELF_HOSTED) candidateApiBases(cleanBase) else listOf(cleanBase)
+            val pathSuffix = if (isRegister) "/v1/auth/register" else "/v1/auth/login"
+            var resolvedBase = candidates.first()
+            var response = postCredentials(client, resolvedBase + pathSuffix, email.trim(), password, isRegister)
+            if (response.status == HttpStatusCode.NotFound && candidates.size > 1) {
+                resolvedBase = candidates[1]
+                response = postCredentials(client, resolvedBase + pathSuffix, email.trim(), password, isRegister)
             }
             if (response.status == HttpStatusCode.Accepted) {
                 val ch = response.body<Remote2faChallengeResponse>()
                 return@runCatching CloudAuthOutcome.NeedsEmail2fa(
                     mode = mode,
-                    apiBaseUrl = cleanBase,
+                    apiBaseUrl = resolvedBase,
                     challengeId = ch.challengeId,
                     emailMasked = ch.emailMasked,
                     message = ch.message,
@@ -170,9 +180,26 @@ object CloudAuthClient {
                 error(errMsg)
             }
             val payload = response.body<RemoteAuthResponse>()
-            CloudAuthOutcome.Authenticated(payload.toConnectedAccount(mode, cleanBase))
+            CloudAuthOutcome.Authenticated(payload.toConnectedAccount(mode, resolvedBase))
         } finally {
             client.close()
+        }
+    }.recoverCatching { ex ->
+        throw IllegalStateException(friendlyNetworkErrorMessage(ex), ex)
+    }
+
+    private suspend fun postCredentials(
+        client: HttpClient,
+        endpoint: String,
+        cleanEmail: String,
+        password: String,
+        isRegister: Boolean,
+    ) = client.post(endpoint) {
+        contentType(ContentType.Application.Json)
+        if (isRegister) {
+            setBody(RemoteRegisterBody(email = cleanEmail, password = password))
+        } else {
+            setBody(RemoteLoginBody(email = cleanEmail, password = password))
         }
     }
 
@@ -474,7 +501,8 @@ private fun AccountCredentialsForm(
         OutlinedTextField(
             value = formState.customUrl,
             onValueChange = onCustomUrlChange,
-            label = { Text("Self-Hosted HTTPS API URL") },
+            label = { Text("Self-Hosted HTTPS Domain or /api URL") },
+            placeholder = { Text("https://cloud.example.com") },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -546,4 +574,15 @@ internal fun CloudSignInRequiredRow(
         },
         onClick = onOpenAuthDialog,
     )
+}
+
+internal fun friendlyNetworkErrorMessage(ex: Throwable): String {
+    val raw = ex.message.orEmpty()
+    val unresolved = raw.contains("Unable to resolve host", ignoreCase = true) ||
+        raw.contains("No address associated with hostname", ignoreCase = true)
+    if (!unresolved) return raw.ifBlank { "Could not reach server" }
+    val host = Regex("\"([^\"]+)\"").find(raw)?.groupValues?.getOrNull(1)
+    val hostLabel = if (!host.isNullOrBlank()) "\"$host\"" else "server"
+    return "Cannot resolve $hostLabel. Check domain spelling, internet connection, or enable Mintara's " +
+        "Network permission in Android Settings → Apps → Mintara → Permissions."
 }

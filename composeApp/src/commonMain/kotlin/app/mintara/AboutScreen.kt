@@ -135,7 +135,7 @@ object MintaraUpdateChecker {
             client.close()
         }
     }.getOrElse { ex ->
-        UpdateCheckState.Error(ex.message ?: "Could not reach GitHub Releases")
+        UpdateCheckState.Error(friendlyNetworkErrorMessage(ex))
     }
 }
 
@@ -213,12 +213,13 @@ private fun AboutAppHeroCard() {
                     .size(64.dp)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .padding(6.dp),
+                    .padding(10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painter = painterResource(Res.drawable.mintara_logo),
                     contentDescription = "Mintara app logo",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

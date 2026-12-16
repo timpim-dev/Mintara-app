@@ -20,6 +20,8 @@
 -dontwarn org.slf4j.**
 -dontwarn java.lang.invoke.**
 -keep class io.ktor.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
 
 # SQLDelight
 -keep class app.mintara.database.** { *; }
