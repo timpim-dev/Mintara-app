@@ -225,12 +225,13 @@ class SqlDelightCommissionRepository(
         senderRole: String,
         body: String,
         nowUtc: Long,
+        overrideMessageId: String?,
     ): CommissionMessage = withContext(ioDispatcher) {
         val trimmed = body.trim()
         require(trimmed.isNotEmpty()) { "Message body must not be empty" }
         require(senderRole == "MAKER" || senderRole == "CLIENT") { "Invalid senderRole" }
         val msg = CommissionMessage(
-            id = IdGenerator.newUuid(),
+            id = overrideMessageId ?: IdGenerator.newUuid(),
             workspaceId = workspaceId,
             commissionId = commissionId,
             senderRole = senderRole,

@@ -49,6 +49,7 @@ import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraSectionHeader
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.debts.DebtRecord
 import app.mintara.domain.debts.RepaymentEntry
@@ -73,7 +74,6 @@ fun ToolsFeatureScreen(
     workspaceId: String,
     deps: MintaraDependencies,
     connectedAccount: ConnectedCloudAccount? = null,
-    onOpenAccountAuth: () -> Unit = {},
 ) {
     var selectedTab by remember { mutableStateOf(ToolsTab.PRINT_ESTIMATOR) }
     var elapsedPeriodsPreview by remember { mutableStateOf(1) }
@@ -115,11 +115,20 @@ fun ToolsFeatureScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                text = "Tools",
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Tools",
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                )
+                MintaraTopCrownButton(
+                    isPro = connectedAccount?.isProOrSelfHosted == true,
+                    onClick = { AuthSessionUiMemory.openProUpgrade() },
+                )
+            }
         }
         item {
             MintaraExpressiveSegmentedBar(
@@ -147,7 +156,6 @@ fun ToolsFeatureScreen(
                 deps = deps,
                 savedTrades = savedTrades,
                 connectedAccount = connectedAccount,
-                onOpenAccountAuth = onOpenAccountAuth,
             )
             ToolsTab.PRINT_ESTIMATOR -> printEstimatorTabItems(
                 workspaceId = workspaceId,
@@ -409,30 +417,42 @@ private fun PrintEstimatorCalculatorCard(
                     onSelect = { idx -> pricingMode = PricingMode.entries[idx] },
                 )
                 computed?.let { (_, res) ->
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Filament ${res.filamentCost.formatPlain()} • Power ${res.electricityCost.formatPlain()} • " +
-                            "Wear ${res.printerWearCost.formatPlain()} • Failure ${res.failureAllowance.formatPlain()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        res.assumptionsExplanation,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MintaraBentoTile(
+                            valueText = res.filamentCost.formatPlain(),
+                            label = "Filament",
+                            subtitle = "Power ${res.electricityCost.formatPlain()}",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            minHeight = 96.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MintaraBentoTile(
+                            valueText = res.printerWearCost.formatPlain(),
+                            label = "Wear & Risk",
+                            subtitle = "Risk ${res.failureAllowance.formatPlain()}",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            minHeight = 96.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
         computed?.let { (input, res) ->
             MintaraExpressiveCtaButton(
-                label = if (editingPrint != null) "Update Saved Print (${editingPrint.title})" else "Save Print Estimate",
+                label = if (editingPrint != null) "Update Saved Print" else "Save Print Estimate",
                 icon = Icons.Outlined.Save,
                 onClick = { onSaveEstimate(input, res) },
             )
             if (editingPrint != null) {
-                OutlinedButton(onClick = onCancelEdit, modifier = Modifier.fillMaxWidth()) {
-                    Text("Cancel Editing")
-                }
+                MintaraUniformPillButton(
+                    label = "Cancel Editing",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onCancelEdit,
+                )
             }
         }
     }

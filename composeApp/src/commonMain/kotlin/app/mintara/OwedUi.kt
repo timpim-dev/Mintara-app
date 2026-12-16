@@ -43,12 +43,12 @@ import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.debts.AdjustmentMode
 import app.mintara.domain.debts.CompoundingMode
 import app.mintara.domain.debts.DebtAdjustmentSchedule
-import app.mintara.domain.debts.DebtBreakdown
 import app.mintara.domain.debts.DebtCategory
 import app.mintara.domain.debts.DebtDirection
 import app.mintara.domain.debts.DebtRecord
@@ -196,36 +196,25 @@ private fun OwedRecordCard(
         }
         Spacer(modifier = Modifier.height(MintaraSpacing.sm))
         Text(
-            "Principal: ${breakdown.originalPrincipal.formatPlain()} • Repaid: ${breakdown.principalRepaid.formatPlain()}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (schedule != null) {
-            Text(
-                "Accrued Interest/Fee ($elapsedPeriodsPreview periods): ${breakdown.accruedAdjustment.formatPlain()}",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                breakdown.conventionSummary,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
             "Total Due: ${breakdown.currentBalance.formatPlain()}",
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
         )
-        if (schedule != null) {
-            Text(
-                DebtBreakdown.LEGAL_DISCLOSURE,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            buildString {
+                append("Principal ${breakdown.originalPrincipal.formatPlain()}")
+                if (schedule != null) append(" • +${breakdown.accruedAdjustment.formatPlain()} interest")
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (breakdown.derivedStatus != DebtStatus.SETTLED) {
-            Spacer(modifier = Modifier.height(MintaraSpacing.sm))
-            OutlinedButton(onClick = onRecordRepayment) { Text("Record Repayment") }
+            Spacer(modifier = Modifier.height(10.dp))
+            MintaraUniformPillButton(
+                label = "Record Repayment",
+                filled = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onRecordRepayment,
+            )
         }
     }
 }

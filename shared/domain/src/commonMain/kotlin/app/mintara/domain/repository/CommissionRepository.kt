@@ -36,6 +36,7 @@ interface CommissionRepository {
         senderRole: String,
         body: String,
         nowUtc: Long,
+        overrideMessageId: String? = null,
     ): CommissionMessage
 
     suspend fun createLink(

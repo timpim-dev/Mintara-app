@@ -103,22 +103,8 @@ class LocalCloudSessionStore(
         }
     }
 
-    fun getPersonalAiKey(): String = runCatching {
-        keyStore?.getSecret(AI_KEY_ALIAS).orEmpty()
-    }.getOrDefault(AuthSessionUiMemory.fallbackAiKey)
-
-    fun savePersonalAiKey(rawKey: String) {
-        val clean = rawKey.trim()
-        AuthSessionUiMemory.fallbackAiKey = clean
-        AuthSessionUiMemory.hasPersonalAiKey = clean.isNotEmpty()
-        runCatching {
-            if (clean.isEmpty()) keyStore?.deleteSecret(AI_KEY_ALIAS) else keyStore?.putSecret(AI_KEY_ALIAS, clean)
-        }
-    }
-
     companion object {
         private const val TOKEN_ALIAS = "mintara.cloud.access_token"
-        private const val AI_KEY_ALIAS = "mintara.ai.personal_key"
     }
 }
 
@@ -129,9 +115,8 @@ class LocalCloudSessionStore(
 internal object AuthSessionUiMemory {
     var cachedAccount by mutableStateOf<ConnectedCloudAccount?>(null)
     var isAuthDialogOpen by mutableStateOf(false)
-    var isAiKeyDialogOpen by mutableStateOf(false)
-    var hasPersonalAiKey by mutableStateOf(false)
-    var fallbackAiKey: String = ""
+    var isProSheetOpen by mutableStateOf(false)
+    var proSheetInitialTab by mutableStateOf(0) // 0 = Upgrade & Plans, 1 = Visual Usage
     var currentDestination by mutableStateOf(MintaraDestination.HOME)
 
     var serverOption by mutableStateOf(0)
@@ -142,6 +127,16 @@ internal object AuthSessionUiMemory {
     var pending2fa by mutableStateOf<CloudAuthOutcome.NeedsEmail2fa?>(null)
     var otpCode by mutableStateOf("")
     var errorMsg by mutableStateOf<String?>(null)
+
+    fun openProUpgrade() {
+        proSheetInitialTab = 0
+        isProSheetOpen = true
+    }
+
+    fun openUsageScreen() {
+        proSheetInitialTab = 1
+        isProSheetOpen = true
+    }
 
     fun clearTransientAuthDraft() {
         password = ""

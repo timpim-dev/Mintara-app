@@ -1,5 +1,6 @@
 package app.mintara
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,20 +8,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +44,7 @@ import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraSectionHeader
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.trades.ItemCondition
@@ -62,7 +60,6 @@ internal fun LazyListScope.tradeEvaluatorTabItems(
     deps: MintaraDependencies,
     savedTrades: List<SavedTradeEvaluation>,
     connectedAccount: ConnectedCloudAccount? = null,
-    onOpenAccountAuth: () -> Unit = {},
 ) {
     item {
         TradeEvaluatorHostSection(
@@ -70,7 +67,6 @@ internal fun LazyListScope.tradeEvaluatorTabItems(
             deps = deps,
             savedTrades = savedTrades,
             connectedAccount = connectedAccount,
-            onOpenAccountAuth = onOpenAccountAuth,
         )
     }
 }
@@ -81,7 +77,6 @@ private fun TradeEvaluatorHostSection(
     deps: MintaraDependencies,
     savedTrades: List<SavedTradeEvaluation>,
     connectedAccount: ConnectedCloudAccount?,
-    onOpenAccountAuth: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var editingTrade by remember { mutableStateOf<SavedTradeEvaluation?>(null) }
@@ -89,10 +84,8 @@ private fun TradeEvaluatorHostSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TradeEvaluatorCard(
             workspaceId = workspaceId,
-            deps = deps,
             editingTrade = editingTrade,
             connectedAccount = connectedAccount,
-            onOpenAccountAuth = onOpenAccountAuth,
             onCancelEdit = { editingTrade = null },
             onSaveOrUpdateTrade = { eval, items, isUpdate ->
                 scope.launch {
@@ -108,7 +101,7 @@ private fun TradeEvaluatorHostSection(
         )
 
         if (savedTrades.isNotEmpty()) {
-            MintaraSectionHeader(title = "Saved Trade Evaluations")
+            MintaraSectionHeader(title = "Saved Trades")
             savedTrades.forEach { trade ->
                 MintaraGroupedCardRow(
                     icon = Icons.AutoMirrored.Outlined.CompareArrows,
@@ -129,7 +122,9 @@ private fun TradeEvaluatorHostSection(
                             IconButton(
                                 onClick = {
                                     if (editingTrade?.id == trade.id) editingTrade = null
-                                    scope.launch { deps.tradeRepository.deleteTrade(workspaceId, trade.id, MintaraClock.nowEpochMillis()) }
+                                    scope.launch {
+                                        deps.tradeRepository.deleteTrade(workspaceId, trade.id, MintaraClock.nowEpochMillis())
+                                    }
                                 },
                             ) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete saved trade")
@@ -145,10 +140,8 @@ private fun TradeEvaluatorHostSection(
 @Composable
 private fun TradeEvaluatorCard(
     workspaceId: String,
-    deps: MintaraDependencies,
     editingTrade: SavedTradeEvaluation?,
     connectedAccount: ConnectedCloudAccount?,
-    onOpenAccountAuth: () -> Unit,
     onCancelEdit: () -> Unit,
     onSaveOrUpdateTrade: (SavedTradeEvaluation, List<TradeItemInput>, Boolean) -> Unit,
 ) {
@@ -164,7 +157,16 @@ private fun TradeEvaluatorCard(
         mutableStateOf(editingTrade?.totalReceived?.formatPlain()?.substringBefore(' ') ?: "240.00")
     }
 
-    val evaluated = remember(editingTrade?.id, workspaceId, title, currency, offeredName, offeredValueStr, receivedName, receivedValueStr) {
+    val evaluated = remember(
+        editingTrade?.id,
+        workspaceId,
+        title,
+        currency,
+        offeredName,
+        offeredValueStr,
+        receivedName,
+        receivedValueStr,
+    ) {
         runCatching {
             val offeredMoney = Money.parse(offeredValueStr, currency)
             val receivedMoney = Money.parse(receivedValueStr, currency)
@@ -185,7 +187,6 @@ private fun TradeEvaluatorCard(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         evaluated?.let { (eval, _) -> TradeVerdictHeroRow(eval) }
         AiProductEstimatorCard(
-            deps = deps,
             input = AiEstimatorCardInput(
                 currency = currency,
                 offeredName = offeredName,
@@ -194,7 +195,6 @@ private fun TradeEvaluatorCard(
                 receivedValueStr = receivedValueStr,
                 connectedAccount = connectedAccount,
             ),
-            onOpenAccountAuth = onOpenAccountAuth,
             onApplyOfferedPrice = { offeredValueStr = it },
             onApplyReceivedPrice = { receivedValueStr = it },
         )
@@ -206,21 +206,24 @@ private fun TradeEvaluatorCard(
             offeredValueStr = offeredValueStr,
             receivedName = receivedName,
             receivedValueStr = receivedValueStr,
-            disclosure = evaluated?.first?.uncertaintyDisclosure,
             onCurrencyChange = { currency = it },
             onTitleChange = { title = it },
             onOfferedChange = { n, v -> offeredName = n; offeredValueStr = v },
             onReceivedChange = { n, v -> receivedName = n; receivedValueStr = v },
         )
         evaluated?.let { (eval, items) ->
-            val cta = if (editingTrade != null) "Update Saved Trade (${editingTrade.title})" else "Save Trade Evaluation"
+            val cta = if (editingTrade != null) "Update Saved Trade" else "Save Trade Evaluation"
             MintaraExpressiveCtaButton(
                 label = cta,
                 icon = Icons.Outlined.Save,
                 onClick = { onSaveOrUpdateTrade(eval, items, editingTrade != null) },
             )
             if (editingTrade != null) {
-                OutlinedButton(onClick = onCancelEdit, modifier = Modifier.fillMaxWidth()) { Text("Cancel Editing") }
+                MintaraUniformPillButton(
+                    label = "Cancel Editing",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onCancelEdit,
+                )
             }
         }
     }
@@ -236,7 +239,6 @@ private fun TradeInputsFormCard(
     offeredValueStr: String,
     receivedName: String,
     receivedValueStr: String,
-    disclosure: String?,
     onCurrencyChange: (CurrencyCode) -> Unit,
     onTitleChange: (String) -> Unit,
     onOfferedChange: (String, String) -> Unit,
@@ -259,13 +261,13 @@ private fun TradeInputsFormCard(
                 OutlinedTextField(
                     value = offeredName,
                     onValueChange = { onOfferedChange(it, offeredValueStr) },
-                    label = { Text("You offer (product)") },
+                    label = { Text("You offer") },
                     modifier = Modifier.weight(1.2f),
                 )
                 OutlinedTextField(
                     value = offeredValueStr,
                     onValueChange = { onOfferedChange(offeredName, it) },
-                    label = { Text("Value (${currency.code})") },
+                    label = { Text(currency.code) },
                     modifier = Modifier.weight(0.8f),
                 )
             }
@@ -273,18 +275,15 @@ private fun TradeInputsFormCard(
                 OutlinedTextField(
                     value = receivedName,
                     onValueChange = { onReceivedChange(it, receivedValueStr) },
-                    label = { Text("You receive (product)") },
+                    label = { Text("You receive") },
                     modifier = Modifier.weight(1.2f),
                 )
                 OutlinedTextField(
                     value = receivedValueStr,
                     onValueChange = { onReceivedChange(receivedName, it) },
-                    label = { Text("Value (${currency.code})") },
+                    label = { Text(currency.code) },
                     modifier = Modifier.weight(0.8f),
                 )
-            }
-            disclosure?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -301,9 +300,7 @@ private data class AiEstimatorCardInput(
 
 @Composable
 private fun AiProductEstimatorCard(
-    deps: MintaraDependencies,
     input: AiEstimatorCardInput,
-    onOpenAccountAuth: () -> Unit,
     onApplyOfferedPrice: (String) -> Unit,
     onApplyReceivedPrice: (String) -> Unit,
 ) {
@@ -313,13 +310,15 @@ private fun AiProductEstimatorCard(
     var busy by remember { mutableStateOf(false) }
     var lastEstimate by remember { mutableStateOf<AiPriceEstimateDto?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    val personalKey = remember(AuthSessionUiMemory.isAiKeyDialogOpen, AuthSessionUiMemory.hasPersonalAiKey) {
-        deps.cloudSessionStore.getPersonalAiKey()
-    }
-    val unlocked = input.connectedAccount?.limits?.aiTradeEstimationEnabled == true || personalKey.isNotBlank()
+    val unlocked = input.connectedAccount?.limits?.aiTradeEstimationEnabled == true
 
     fun runEstimate(name: String, valStr: String, onApply: (String) -> Unit) {
-        busy = true; err = null
+        if (!unlocked) {
+            AuthSessionUiMemory.openProUpgrade()
+            return
+        }
+        busy = true
+        err = null
         val baseMinor = runCatching { Money.parse(valStr, input.currency).minorUnits }.getOrDefault(15000L)
         scope.launch {
             AiTradePriceClient.estimateProductPrice(
@@ -328,7 +327,6 @@ private fun AiProductEstimatorCard(
                 currency = input.currency,
                 baselineMinor = baseMinor,
                 connectedAccount = input.connectedAccount,
-                personalApiKey = personalKey,
             ).onSuccess {
                 lastEstimate = it
                 onApply(it.formatMid(input.currency))
@@ -337,80 +335,69 @@ private fun AiProductEstimatorCard(
         }
     }
 
-    MintaraCard {
+    MintaraCard(
+        modifier = if (!unlocked) {
+            Modifier.clickable { AuthSessionUiMemory.openProUpgrade() }
+        } else {
+            Modifier
+        },
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "AI Product Price Estimator",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                )
-                Text(
-                    when {
-                        personalKey.isNotBlank() -> "Using your encrypted device API key"
-                        input.connectedAccount?.limits?.aiTradeEstimationEnabled == true ->
-                            "Unlocked via ${input.connectedAccount.limits.tierName}"
-                        else -> "Pro / Self-Hosted feature • Or add your own Gemini/OpenAI key"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            OutlinedButton(onClick = { AuthSessionUiMemory.isAiKeyDialogOpen = true }) {
-                Icon(Icons.Outlined.Key, contentDescription = null)
-                Text("  API Key")
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        if (!unlocked) {
-            OutlinedButton(onClick = onOpenAccountAuth, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Lock, contentDescription = null)
-                Text("  Sign In to Pro / Self-Hosted or Add API Key")
-            }
-        } else {
-            MintaraExpressiveSegmentedBar(
-                options = listOf("Mint / Like New", "Good", "Fair / Used"),
-                selectedIndex = conditionIdx,
-                onSelect = { conditionIdx = it },
+            Text(
+                text = "AI Price Estimator",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.alpha(if (unlocked) 1f else 0.55f),
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            MintaraProCrownPill(
+                onClick = { AuthSessionUiMemory.openProUpgrade() },
+                label = if (unlocked) "PRO" else "PRO • LOCKED",
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Column(modifier = Modifier.alpha(if (unlocked) 1f else 0.42f)) {
+            MintaraExpressiveSegmentedBar(
+                options = listOf("Mint", "Good", "Fair"),
+                selectedIndex = conditionIdx,
+                onSelect = { if (unlocked) conditionIdx = it else AuthSessionUiMemory.openProUpgrade() },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !busy,
+                MintaraUniformPillButton(
+                    label = "Offer Price",
+                    icon = Icons.Outlined.AutoAwesome,
+                    filled = unlocked,
+                    enabled = unlocked && !busy,
                     modifier = Modifier.weight(1f),
                     onClick = { runEstimate(input.offeredName, input.offeredValueStr, onApplyOfferedPrice) },
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
-                    Text("  Offer Value")
-                }
-                Button(
-                    enabled = !busy,
+                )
+                MintaraUniformPillButton(
+                    label = "Receive Price",
+                    icon = Icons.Outlined.AutoAwesome,
+                    filled = unlocked,
+                    enabled = unlocked && !busy,
                     modifier = Modifier.weight(1f),
                     onClick = { runEstimate(input.receivedName, input.receivedValueStr, onApplyReceivedPrice) },
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
-                    Text("  Receive Value")
-                }
-            }
-            if (busy) {
-                Spacer(modifier = Modifier.height(6.dp))
-                MintaraStatusBadge(label = "Estimating live resale market price…", tone = StatusTone.NEUTRAL)
-            }
-            lastEstimate?.let { est ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "${est.itemTitle}: ${est.formatRange(input.currency)}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
-                Text(est.confidenceNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            err?.let {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
+        }
+        if (busy) {
+            Spacer(modifier = Modifier.height(8.dp))
+            MintaraStatusBadge(label = "Estimating…", tone = StatusTone.NEUTRAL)
+        }
+        lastEstimate?.let { est ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "${est.itemTitle} • ${est.formatRange(input.currency)}",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+        }
+        err?.let {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -426,7 +413,7 @@ private fun TradeVerdictHeroRow(eval: SavedTradeEvaluation) {
         MintaraBentoTile(
             valueText = eval.difference.formatPlain(),
             label = eval.verdict.label,
-            subtitle = "Offered ${eval.totalOffered.formatPlain()} vs ${eval.totalReceived.formatPlain()}",
+            subtitle = "${eval.totalOffered.formatPlain()} vs ${eval.totalReceived.formatPlain()}",
             containerColor = bg,
             contentColor = fg,
             minHeight = 144.dp,

@@ -38,8 +38,8 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -219,19 +219,38 @@ fun MintaraApp(deps: MintaraDependencies) {
             }
         }
 
-        if (AuthSessionUiMemory.isAuthDialogOpen) {
-            CloudAccountAuthDialog(
-                connectedAccount = connectedAccount,
-                onDismiss = { AuthSessionUiMemory.isAuthDialogOpen = false },
-                onAccountChange = onAccountChange,
-            )
-        }
-        if (AuthSessionUiMemory.isAiKeyDialogOpen) {
-            AiApiKeyConfigDialog(
-                sessionStore = deps.cloudSessionStore,
-                onDismiss = { AuthSessionUiMemory.isAiKeyDialogOpen = false },
-            )
-        }
+        MintaraModalOverlays(
+            workspaceId = activeWs.id,
+            deps = deps,
+            connectedAccount = connectedAccount,
+            onAccountChange = onAccountChange,
+        )
+    }
+}
+
+@Composable
+private fun MintaraModalOverlays(
+    workspaceId: String,
+    deps: MintaraDependencies,
+    connectedAccount: ConnectedCloudAccount?,
+    onAccountChange: (ConnectedCloudAccount?) -> Unit,
+) {
+    if (AuthSessionUiMemory.isProSheetOpen) {
+        MintaraProAndUsageScreen(
+            workspaceId = workspaceId,
+            deps = deps,
+            connectedAccount = connectedAccount,
+            initialTab = AuthSessionUiMemory.proSheetInitialTab,
+            onClose = { AuthSessionUiMemory.isProSheetOpen = false },
+            onOpenAuth = { AuthSessionUiMemory.isAuthDialogOpen = true },
+        )
+    }
+    if (AuthSessionUiMemory.isAuthDialogOpen) {
+        CloudAccountAuthDialog(
+            connectedAccount = connectedAccount,
+            onDismiss = { AuthSessionUiMemory.isAuthDialogOpen = false },
+            onAccountChange = onAccountChange,
+        )
     }
 }
 
@@ -440,7 +459,6 @@ private fun MintaraDestinationHost(
             workspaceId = financeState.workspace.id,
             deps = deps,
             connectedAccount = appearance.connectedAccount,
-            onOpenAccountAuth = appearance.onOpenAccountAuth,
         )
         MintaraDestination.SETTINGS -> SettingsShellScreen(
             appearance = appearance,
@@ -481,6 +499,8 @@ private fun DashboardScreen(
             DashboardTopBrandBar(
                 privacyMode = privacyMode,
                 isSignedIn = connectedAccount != null,
+                isPro = connectedAccount?.isProOrSelfHosted == true,
+                onOpenPro = { AuthSessionUiMemory.openProUpgrade() },
                 onTogglePrivacy = onTogglePrivacy,
                 onOpenAccountAuth = onOpenAccountAuth,
                 onOpenSettings = { onNavigate(MintaraDestination.SETTINGS) },
@@ -747,6 +767,8 @@ private fun DashboardHeroBalanceCard(
 private fun DashboardTopBrandBar(
     privacyMode: Boolean,
     isSignedIn: Boolean,
+    isPro: Boolean,
+    onOpenPro: () -> Unit,
     onTogglePrivacy: () -> Unit,
     onOpenAccountAuth: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -786,7 +808,11 @@ private fun DashboardTopBrandBar(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MintaraTopCrownButton(
+                isPro = isPro,
+                onClick = onOpenPro,
+            )
             Surface(
                 shape = CircleShape,
                 color = if (isSignedIn) {
@@ -836,11 +862,20 @@ private fun SettingsShellScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                )
+                MintaraTopCrownButton(
+                    isPro = appearance.connectedAccount?.isProOrSelfHosted == true,
+                    onClick = { AuthSessionUiMemory.openProUpgrade() },
+                )
+            }
         }
         item {
             AccountSummarySettingsCard(
@@ -906,11 +941,11 @@ private fun SettingsShellScreen(
         }
         item {
             MintaraGroupedCardRow(
-                icon = Icons.Outlined.Key,
-                title = "AI Price Estimator API Key",
-                subtitle = "Configure personal Gemini (AIza…) or OpenAI (sk-…) key for Trade Evaluator",
+                icon = Icons.Outlined.PieChartOutline,
+                title = "Plan & Visual Usage",
+                subtitle = appearance.connectedAccount?.limits?.tierName ?: "Free • Quotas & Pro Upgrade",
                 position = GroupPosition.SINGLE,
-                onClick = { AuthSessionUiMemory.isAiKeyDialogOpen = true },
+                onClick = { AuthSessionUiMemory.openUsageScreen() },
             )
         }
         item {

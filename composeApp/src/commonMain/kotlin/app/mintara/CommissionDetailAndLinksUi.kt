@@ -1,17 +1,20 @@
 package app.mintara
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddLink
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Sync
@@ -19,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,18 +32,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.mintara.core.id.IdGenerator
 import app.mintara.core.money.CurrencyCode
 import app.mintara.core.money.Money
+import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
+import app.mintara.designsystem.components.MintaraWavyLinearIndicator
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.commissions.Commission
@@ -55,6 +61,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -83,6 +90,22 @@ internal data class RemoteCreatedLinkDto(
 private data class RemoteCommissionMsgBody(
     val senderRole: String,
     val body: String,
+    val messageId: String? = null,
+)
+
+@Serializable
+private data class RemoteStatusPatchBody(
+    val status: String,
+    val quotedPriceMinor: Long? = null,
+)
+
+@Serializable
+internal data class RemoteWebChatMsgDto(
+    val messageId: String,
+    val submissionId: String = "",
+    val senderRole: String,
+    val body: String,
+    val sentAtUtc: Long = 0L,
 )
 
 @Serializable
@@ -95,6 +118,9 @@ internal data class RemoteSubmissionItemDto(
     val budgetMinor: Long = 0L,
     val currencyCode: String = "USD",
     val createdAtUtc: Long = 0L,
+    val trackingPath: String = "",
+    val status: String = "REQUESTED",
+    val quotedPriceMinor: Long = 0L,
 )
 
 internal object CommissionCloudSyncClient {
@@ -122,7 +148,7 @@ internal object CommissionCloudSyncClient {
                 )
             }
             if (!resp.status.isSuccess()) {
-                error("Could not publish link on server (HTTP ${resp.status.value})")
+                error("Could not publish link (HTTP ${resp.status.value})")
             }
             resp.body<RemoteCreatedLinkDto>()
         } finally {
@@ -148,6 +174,7 @@ internal object CommissionCloudSyncClient {
         commissionId: String,
         senderRole: String,
         body: String,
+        messageId: String? = null,
     ) {
         val http = client()
         try {
@@ -155,9 +182,64 @@ internal object CommissionCloudSyncClient {
                 http.post("${account.apiBaseUrl}/v1/commissions/$commissionId/messages") {
                     header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
                     contentType(ContentType.Application.Json)
-                    setBody(RemoteCommissionMsgBody(senderRole = senderRole, body = body))
+                    setBody(RemoteCommissionMsgBody(senderRole = senderRole, body = body, messageId = messageId))
                 }
             }
+        } finally {
+            http.close()
+        }
+    }
+
+    suspend fun pushRemoteStatus(
+        account: ConnectedCloudAccount,
+        commissionId: String,
+        status: CommissionStatus,
+        quotedPriceMinor: Long,
+    ) {
+        if (!commissionId.startsWith("web-")) return
+        val http = client()
+        try {
+            runCatching {
+                http.patch("${account.apiBaseUrl}/v1/commissions/$commissionId/status") {
+                    header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
+                    contentType(ContentType.Application.Json)
+                    setBody(RemoteStatusPatchBody(status = status.name, quotedPriceMinor = quotedPriceMinor))
+                }
+            }
+        } finally {
+            http.close()
+        }
+    }
+
+    suspend fun pullRemoteMessages(
+        account: ConnectedCloudAccount,
+        workspaceId: String,
+        commissionId: String,
+        repository: CommissionRepository,
+    ) {
+        if (!commissionId.startsWith("web-")) return
+        val http = client()
+        try {
+            val resp = http.get("${account.apiBaseUrl}/v1/commissions/$commissionId/messages") {
+                header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
+            }
+            if (!resp.status.isSuccess()) return
+            val remoteMsgs = resp.body<List<RemoteWebChatMsgDto>>()
+            remoteMsgs.forEach { m ->
+                val role = if (m.senderRole == "MAKER") "MAKER" else "CLIENT"
+                if (m.body.isNotBlank()) {
+                    repository.sendMessage(
+                        workspaceId = workspaceId,
+                        commissionId = commissionId,
+                        senderRole = role,
+                        body = m.body,
+                        nowUtc = if (m.sentAtUtc > 0L) m.sentAtUtc else 1L,
+                        overrideMessageId = m.messageId,
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            // Keep offline thread responsive when offline
         } finally {
             http.close()
         }
@@ -176,9 +258,10 @@ internal object CommissionCloudSyncClient {
                 header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
             }
             if (!resp.status.isSuccess()) return 0
-            val items = resp.body<List<RemoteSubmissionItemDto>>().filter { "web-${it.submissionId}" !in existingIds }
-            items.forEach { sub -> importSingleSubmission(sub, workspaceId, repository, nowUtc) }
-            items.size
+            val all = resp.body<List<RemoteSubmissionItemDto>>()
+            val fresh = all.filter { "web-${it.submissionId}" !in existingIds }
+            fresh.forEach { sub -> importSingleSubmission(sub, workspaceId, repository, nowUtc) }
+            fresh.size
         } catch (_: Throwable) {
             0
         } finally {
@@ -194,8 +277,10 @@ internal object CommissionCloudSyncClient {
     ) {
         val deterministicId = "web-${sub.submissionId}"
         val curr = runCatching { CurrencyCode(sub.currencyCode) }.getOrDefault(CurrencyCode.USD)
-        val price = Money(sub.budgetMinor.coerceAtLeast(2500L), curr)
+        val minor = (if (sub.quotedPriceMinor > 0L) sub.quotedPriceMinor else sub.budgetMinor).coerceAtLeast(2500L)
+        val price = Money(minor, curr)
         val ts = if (sub.createdAtUtc > 0L) sub.createdAtUtc else nowUtc
+        val mappedStatus = runCatching { CommissionStatus.valueOf(sub.status) }.getOrDefault(CommissionStatus.REQUESTED)
         repository.createCommission(
             Commission(
                 id = deterministicId,
@@ -205,17 +290,26 @@ internal object CommissionCloudSyncClient {
                 title = sub.requestedItem,
                 description = sub.notes.ifBlank { null },
                 type = CommissionType.CUSTOM,
-                status = CommissionStatus.REQUESTED,
+                status = mappedStatus,
                 quotedPrice = price,
+                clientVisibleNotes = sub.trackingPath.ifBlank { null },
             ),
             nowUtc = ts,
         )
         if (sub.notes.isNotBlank()) {
-            repository.sendMessage(workspaceId, deterministicId, "CLIENT", sub.notes, ts)
+            repository.sendMessage(
+                workspaceId = workspaceId,
+                commissionId = deterministicId,
+                senderRole = "CLIENT",
+                body = sub.notes,
+                nowUtc = ts,
+                overrideMessageId = "init-${sub.submissionId}",
+            )
         }
     }
 }
 
+@Suppress("LongParameterList")
 internal fun LazyListScope.commissionLinksTabItems(
     links: List<LocalCommissionLink>,
     connectedAccount: ConnectedCloudAccount,
@@ -230,6 +324,8 @@ internal fun LazyListScope.commissionLinksTabItems(
     val activeCount = links.count { it.isActive }
     val limits = connectedAccount.limits
     val canCreateMore = activeCount < limits.maxRequestLinks
+    val quotaProgress = (activeCount.toFloat() / limits.maxRequestLinks.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
     item {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -238,12 +334,13 @@ internal fun LazyListScope.commissionLinksTabItems(
         ) {
             MintaraBentoTile(
                 valueText = limits.tierName,
-                label = "Commission Links",
-                subtitle = "Max ${limits.maxCommissionsPerLink} commissions/link • ${limits.maxStorageMb} MB",
+                label = "Request Links",
+                subtitle = "Tap for Usage",
                 containerColor = Color(0xFF5D1384),
                 contentColor = Color(0xFFF7D8FF),
                 minHeight = 140.dp,
                 modifier = Modifier.weight(1f),
+                onClick = { AuthSessionUiMemory.openUsageScreen() },
             )
             MintaraScallopBadge(
                 primaryText = "$activeCount/${limits.maxRequestLinks}",
@@ -260,30 +357,30 @@ internal fun LazyListScope.commissionLinksTabItems(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Live Cloud Request Pages", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text(
-                        "Mobile-ready public web forms published to your Mintara Cloud.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    MintaraWavyLinearIndicator(progress = quotaProgress)
                 }
-                OutlinedButton(onClick = onSyncSubmissions) {
-                    Icon(Icons.Outlined.Sync, contentDescription = null)
-                    Text("  Sync Inbox")
-                }
+                MintaraUniformPillButton(
+                    label = "Sync",
+                    icon = Icons.Outlined.Sync,
+                    onClick = onSyncSubmissions,
+                )
             }
             linkSyncMessage?.let {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
     if (links.isEmpty()) {
         item {
             MintaraEmptyState(
-                title = "No commission links created",
-                description = "Create a shareable request link so clients can submit commissions from any mobile or desktop browser.",
+                title = "No request links yet",
+                description = "Publish a live link for clients to request & chat.",
             )
         }
     } else {
@@ -300,11 +397,7 @@ internal fun LazyListScope.commissionLinksTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = if (canCreateMore) {
-                "Create Live Commission Link"
-            } else {
-                "Limit Reached (${limits.maxRequestLinks}/${limits.maxRequestLinks})"
-            },
+            label = if (canCreateMore) "Create Commission Link" else "Link Limit Reached",
             icon = Icons.Outlined.AddLink,
             enabled = canCreateMore,
             onClick = onCreateLink,
@@ -330,43 +423,51 @@ private fun CommissionLinkCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(link.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 Text(
-                    link.allowedTypes,
+                    text = link.title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                )
+                Text(
+                    text = link.allowedTypes,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
             MintaraStatusBadge(
-                label = if (link.isActive) "Live" else "Revoked",
+                label = if (link.isActive) "Live" else "Closed",
                 tone = if (link.isActive) StatusTone.POSITIVE else StatusTone.NEUTRAL,
             )
             IconButton(onClick = { onDeleteLink(link.id) }) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete link record")
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete link")
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = fullUrl,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (link.isActive) {
-                OutlinedButton(onClick = { onCopyLink(fullUrl) }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null)
-                    Text("  Copy")
-                }
-                OutlinedButton(onClick = { onOpenLink(fullUrl) }) {
-                    Icon(Icons.Outlined.OpenInBrowser, contentDescription = null)
-                    Text("  Preview")
-                }
-                OutlinedButton(onClick = { onRevokeLink(link.id) }) {
-                    Icon(Icons.Outlined.LinkOff, contentDescription = null)
-                    Text("  Revoke")
-                }
+        if (link.isActive) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MintaraUniformPillButton(
+                    label = "Copy",
+                    icon = Icons.Outlined.ContentCopy,
+                    filled = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onCopyLink(fullUrl) },
+                )
+                MintaraUniformPillButton(
+                    label = "Open",
+                    icon = Icons.Outlined.OpenInBrowser,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenLink(fullUrl) },
+                )
+                MintaraUniformPillButton(
+                    label = "Revoke",
+                    icon = Icons.Outlined.LinkOff,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onRevokeLink(link.id) },
+                )
             }
         }
     }
@@ -375,6 +476,7 @@ private fun CommissionLinkCard(
 @Composable
 internal fun CreateCommissionLinkDialog(
     isCreating: Boolean,
+    imagesUnlocked: Boolean,
     errorMsg: String?,
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
@@ -384,30 +486,46 @@ internal fun CreateCommissionLinkDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Publish Live Commission Link") },
+        title = { Text("New Commission Link") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Public web page title") },
+                    label = { Text("Page title") },
                 )
                 OutlinedTextField(
                     value = types,
                     onValueChange = { types = it },
-                    label = { Text("Allowed types / materials (comma-separated)") },
+                    label = { Text("Categories (comma-separated)") },
                 )
-                Text(
-                    "Publishes a mobile-friendly M3 Expressive commission request page directly on your connected cloud server.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!imagesUnlocked) Modifier.clickable { AuthSessionUiMemory.openProUpgrade() } else Modifier),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.alpha(if (imagesUnlocked) 1f else 0.45f),
+                    ) {
+                        Icon(Icons.Outlined.Image, contentDescription = null)
+                        Text("Client Reference Images", style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (imagesUnlocked) {
+                        MintaraStatusBadge(label = "Enabled", tone = StatusTone.POSITIVE)
+                    } else {
+                        MintaraProCrownPill(onClick = { AuthSessionUiMemory.openProUpgrade() }, label = "PRO")
+                    }
+                }
                 errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(enabled = !isCreating, onClick = { onSave(title, types) }) {
-                Text(if (isCreating) "Publishing…" else "Publish Link")
+                Text(if (isCreating) "Publishing…" else "Publish")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

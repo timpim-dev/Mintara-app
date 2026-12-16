@@ -56,6 +56,7 @@ import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.commissions.Commission
@@ -200,11 +201,20 @@ private fun WorkMainListContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                text = "Work",
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Work",
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                )
+                MintaraTopCrownButton(
+                    isPro = connectedAccount?.isProOrSelfHosted == true,
+                    onClick = { AuthSessionUiMemory.openProUpgrade() },
+                )
+            }
         }
         if (connectedAccount != null) {
             item {
@@ -401,21 +411,28 @@ private fun CommissionCard(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            "Paid: ${bal.netPaid.formatPlain()} / ${commission.effectivePrice.formatPlain()} (Due: ${bal.remainingBalance.formatPlain()})",
-            style = MaterialTheme.typography.titleMedium,
+            "${commission.effectivePrice.formatPlain()} • Due ${bal.remainingBalance.formatPlain()}",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         )
         Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onOpenConversation, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
-                Text("  Open Chat & Status")
-            }
-            OutlinedButton(onClick = onRecordPayment) { Text("Payment") }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MintaraUniformPillButton(
+                label = "Open Chat",
+                icon = Icons.Outlined.ChatBubbleOutline,
+                filled = true,
+                modifier = Modifier.weight(1.25f),
+                onClick = onOpenConversation,
+            )
+            MintaraUniformPillButton(
+                label = "Payment",
+                modifier = Modifier.weight(0.85f),
+                onClick = onRecordPayment,
+            )
         }
     }
 }
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun WorkDialogsHost(
     workspaceId: String,
@@ -483,6 +500,7 @@ private fun WorkDialogsHost(
     if (showCreateLink) {
         CreateCommissionLinkDialog(
             isCreating = linkBusy,
+            imagesUnlocked = connectedAccount?.limits?.commissionImagesEnabled == true,
             errorMsg = linkErr,
             onDismiss = { linkErr = null; onDismissLink() },
             onSave = { title, types ->

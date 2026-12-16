@@ -36,9 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
+import app.mintara.designsystem.components.MintaraWavyLinearIndicator
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.domain.model.BackendMode
 import io.ktor.client.HttpClient
@@ -339,22 +342,17 @@ internal fun AccountSummarySettingsCard(
     if (connectedAccount == null) {
         MintaraCard {
             MintaraStatusBadge(label = "Offline • Local-Only", tone = StatusTone.NEUTRAL)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Mintara Cloud or Self-Hosted Account",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                text = "All finance, 3D print, trade, and owed tools work offline. Sign in or create a Mintara Cloud " +
-                    "or Self-Hosted account to unlock cloud sync, request links, and Pro features.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "Mintara Cloud Account",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
             )
             Spacer(modifier = Modifier.height(12.dp))
-            Button(onClick = onOpenAuthDialog, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null)
-                Text("  Sign In or Create Account")
-            }
+            MintaraExpressiveCtaButton(
+                label = "Sign In or Create Account",
+                icon = Icons.AutoMirrored.Outlined.Login,
+                onClick = onOpenAuthDialog,
+            )
         }
     } else {
         ConnectedAccountSettingsContent(
@@ -372,56 +370,56 @@ private fun ConnectedAccountSettingsContent(
     val scope = rememberCoroutineScope()
     var isUpdating2fa by remember { mutableStateOf(false) }
     var secError by remember { mutableStateOf<String?>(null) }
+    val storageProgress = (
+        connectedAccount.storageUsedBytes.toFloat() /
+            connectedAccount.limits.maxStorageBytes.coerceAtLeast(1L).toFloat()
+        ).coerceIn(0f, 1f)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MintaraCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 MintaraStatusBadge(
-                    label = if (connectedAccount.isProOrSelfHosted) {
-                        "Connected • ${connectedAccount.limits.tierName}"
-                    } else {
-                        "Connected • Free Plan"
-                    },
-                    tone = StatusTone.POSITIVE,
+                    label = connectedAccount.limits.tierName,
+                    tone = if (connectedAccount.isProOrSelfHosted) StatusTone.POSITIVE else StatusTone.WARNING,
                 )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = connectedAccount.email,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            )
-            val backendLabel = if (connectedAccount.backendMode == BackendMode.MINTARA_CLOUD) {
-                "Mintara Cloud"
-            } else {
-                connectedAccount.apiBaseUrl
-            }
-            Text(
-                text = "$backendLabel • Persistent session active\n" +
-                    "Limits: ${connectedAccount.limits.maxRequestLinks} links • " +
-                    "${connectedAccount.limits.maxCommissionsPerLink}/link • " +
-                    "${connectedAccount.limits.maxMessageChars}ch/msg • " +
-                    "${connectedAccount.limits.maxStorageMb} MB",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            secError?.let {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (!connectedAccount.isProOrSelfHosted) {
+                    MintaraProCrownPill(onClick = { AuthSessionUiMemory.openProUpgrade() }, label = "UPGRADE")
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(onClick = { onAccountChange(null) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
-                Text("  Sign Out (Keep All Local Data)")
+            Text(
+                text = connectedAccount.email,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            MintaraWavyLinearIndicator(progress = storageProgress)
+            secError?.let {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MintaraUniformPillButton(
+                    label = "Visual Usage",
+                    filled = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { AuthSessionUiMemory.openUsageScreen() },
+                )
+                MintaraUniformPillButton(
+                    label = "Sign Out",
+                    icon = Icons.AutoMirrored.Outlined.Logout,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onAccountChange(null) },
+                )
             }
         }
         MintaraGroupedCardRow(
             icon = Icons.Outlined.Lock,
-            title = "Require Email 2FA on every login",
-            subtitle = if (connectedAccount.alwaysRequireLogin2fa) {
-                "Enabled • Sends a 6-digit email code on every new sign-in"
-            } else {
-                "Off • Verified account signs in directly without re-prompting 2FA"
-            },
+            title = "2FA on every login",
+            subtitle = if (connectedAccount.alwaysRequireLogin2fa) "Enabled" else "Off • Verified",
             position = GroupPosition.SINGLE,
             trailing = {
                 Switch(
@@ -698,7 +696,6 @@ private fun AccountCredentialsForm(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
-    PlanComparisonNote()
     formState.errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 }
 
@@ -715,16 +712,20 @@ private fun ConnectedAccountDetailsBody(
     } else {
         account.apiBaseUrl
     }
+    val storageProgress = (
+        account.storageUsedBytes.toFloat() / account.limits.maxStorageBytes.coerceAtLeast(1L).toFloat()
+        ).coerceIn(0f, 1f)
     MintaraGroupedCardRow(
         icon = Icons.Outlined.CloudDone,
         title = account.email,
         subtitle = "${account.limits.tierName} • $serverLabel",
         position = GroupPosition.SINGLE,
     )
+    MintaraWavyLinearIndicator(progress = storageProgress)
     MintaraGroupedCardRow(
         icon = Icons.Outlined.Lock,
         title = "2FA on every login",
-        subtitle = if (account.alwaysRequireLogin2fa) "Required on every sign-in" else "Verified • Direct sign-in",
+        subtitle = if (account.alwaysRequireLogin2fa) "Required on sign-in" else "Verified",
         position = GroupPosition.SINGLE,
         trailing = {
             Switch(
@@ -744,25 +745,14 @@ private fun ConnectedAccountDetailsBody(
         },
     )
     err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    Text(
-        text = "• Request links: max ${account.limits.maxRequestLinks}\n" +
-            "• Commissions per link: max ${account.limits.maxCommissionsPerLink}\n" +
-            "• Message length: max ${account.limits.maxMessageChars} chars\n" +
-            "• AI Trade Estimation: ${if (account.limits.aiTradeEstimationEnabled) "Enabled" else "Pro / Self-Hosted only"}\n" +
-            "• Commission Images: ${if (account.limits.commissionImagesEnabled) "Enabled" else "Pro / Self-Hosted only"}\n" +
-            "• Storage limit: ${account.limits.maxStorageMb} MB",
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
-private fun PlanComparisonNote() {
-    Text(
-        text = "Free Plan: 5 request links, 10 commissions/link, 200 chars/msg, 25 MB storage.\n" +
-            "Pro (Monthly/Yearly) & Self-Hosted: 50 links, 200/link, 500 chars/msg, AI trade price estimation, " +
-            "commission images & 500 MB+ storage.",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    MintaraUniformPillButton(
+        label = "Open Visual Usage",
+        filled = true,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            AuthSessionUiMemory.isAuthDialogOpen = false
+            AuthSessionUiMemory.openUsageScreen()
+        },
     )
 }
 

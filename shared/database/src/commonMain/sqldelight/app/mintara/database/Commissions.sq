@@ -40,7 +40,7 @@ WHERE workspace_id = ? AND commission_id = ?
 ORDER BY sent_at_utc ASC;
 
 insertCommissionMessage:
-INSERT INTO commission_message(
+INSERT OR IGNORE INTO commission_message(
     id, workspace_id, commission_id, sender_role, body, sent_at_utc
 ) VALUES (?, ?, ?, ?, ?, ?);
 

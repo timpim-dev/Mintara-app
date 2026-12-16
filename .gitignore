@@ -39,3 +39,9 @@ secrets.properties
 *.log
 tmp/
 .kotlin/
+
+# Heavy local video renders & raw phone captures
+docs/launch-video/*.mp4
+docs/launch-video/*.wav
+docs/launch-video/raw/
+docs/launch-video/effectcraft-kit/

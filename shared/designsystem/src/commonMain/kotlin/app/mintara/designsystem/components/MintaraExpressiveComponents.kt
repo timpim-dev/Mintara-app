@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -640,4 +642,267 @@ private fun buildScallopPath(
     }
     path.close()
     return path
+}
+
+/**
+ * Material 3 Expressive curvy/wavy linear progress indicator:
+ * - Animates a smooth sinusoidal wave for partial usage (< 100%) with rounded remainder track & end dot.
+ * - Flattens automatically into a static thick straight bar when full (>= 100%).
+ */
+@Composable
+fun MintaraWavyLinearIndicator(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    strokeWidth: Dp = 6.dp,
+    waveAmplitude: Dp = 4.5.dp,
+    wavelength: Dp = 28.dp,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val isFull = clamped >= 0.995f
+    val reducedMotion = LocalReducedMotion.current
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = if (reducedMotion) tween(0) else spring(stiffness = Spring.StiffnessLow),
+        label = "wavy_linear_progress",
+    )
+    val phaseState = if (reducedMotion || isFull || clamped <= 0.005f) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "wavy_linear_phase")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wave_phase_rad",
+        )
+    }
+
+    Spacer(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .drawWithCache {
+                val strokePx = strokeWidth.toPx()
+                val ampPx = waveAmplitude.toPx()
+                val wavePx = wavelength.toPx().coerceAtLeast(12f)
+                val activeStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                val pad = strokePx
+                val startX = pad
+                val endX = (size.width - pad).coerceAtLeast(startX + 1f)
+                val span = endX - startX
+                val cy = size.height / 2f
+
+                onDrawBehind {
+                    val p = animatedProgress.coerceIn(0f, 1f)
+                    if (p >= 0.995f) {
+                        drawLine(
+                            color = activeColor,
+                            start = Offset(startX, cy),
+                            end = Offset(endX, cy),
+                            strokeWidth = strokePx * 1.08f,
+                            cap = StrokeCap.Round,
+                        )
+                    } else {
+                        val activeEndX = startX + span * p
+                        if (p > 0.01f) {
+                            val wavePath = Path()
+                            val steps = ((activeEndX - startX) / 2.5f).toInt().coerceAtLeast(8)
+                            val phase = phaseState.value
+                            for (i in 0..steps) {
+                                val x = startX + (activeEndX - startX) * (i.toFloat() / steps.toFloat())
+                                val angle = ((x - startX) / wavePx) * (2.0 * PI).toFloat() - phase
+                                val y = cy + ampPx * sin(angle)
+                                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                            }
+                            drawPath(path = wavePath, color = activeColor, style = activeStroke)
+                        }
+                        val gapPx = if (p > 0.01f) strokePx * 2.1f else 0f
+                        val trackStartX = (activeEndX + gapPx).coerceAtMost(endX)
+                        if (endX - trackStartX > strokePx) {
+                            drawLine(
+                                color = trackColor,
+                                start = Offset(trackStartX, cy),
+                                end = Offset(endX - strokePx * 1.4f, cy),
+                                strokeWidth = strokePx * 0.92f,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        drawCircle(
+                            color = activeColor,
+                            radius = strokePx * 0.56f,
+                            center = Offset(endX, cy),
+                        )
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * Material 3 Expressive curvy/wavy circular progress ring:
+ * - Sinusoidal wavy active arc for < 100%, static smooth ring when full (100%).
+ */
+@Composable
+fun MintaraWavyCircularIndicator(
+    progress: Float,
+    primaryLabel: String,
+    secondaryLabel: String? = null,
+    modifier: Modifier = Modifier,
+    size: Dp = 112.dp,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    strokeWidth: Dp = 6.dp,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val isFull = clamped >= 0.995f
+    val reducedMotion = LocalReducedMotion.current
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = if (reducedMotion) tween(0) else spring(stiffness = Spring.StiffnessLow),
+        label = "wavy_circ_progress",
+    )
+    val phaseState = if (reducedMotion || isFull || clamped <= 0.005f) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "wavy_circ_phase")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "circ_wave_phase",
+        )
+    }
+
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val strokePx = strokeWidth.toPx()
+                    val ampPx = if (isFull) 0f else 3.2.dp.toPx()
+                    val activeStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    val trackStroke = Stroke(width = strokePx * 0.9f, cap = StrokeCap.Round)
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val baseR = (minOf(cx, cy) - strokePx - 4.dp.toPx()).coerceAtLeast(10f)
+
+                    onDrawBehind {
+                        val p = animatedProgress.coerceIn(0f, 1f)
+                        if (p >= 0.995f) {
+                            drawCircle(
+                                color = activeColor,
+                                radius = baseR,
+                                center = Offset(cx, cy),
+                                style = Stroke(width = strokePx * 1.08f),
+                            )
+                        } else {
+                            val startRad = (-PI / 2.0).toFloat()
+                            val sweepRad = (2.0 * PI * p).toFloat()
+                            if (p > 0.02f) {
+                                val wavePath = Path()
+                                val steps = (96 * p).toInt().coerceAtLeast(16)
+                                for (i in 0..steps) {
+                                    val frac = i.toFloat() / steps.toFloat()
+                                    val theta = startRad + sweepRad * frac
+                                    val r = baseR + ampPx * sin(10f * theta - phaseState.value)
+                                    val x = cx + r * cos(theta)
+                                    val y = cy + r * sin(theta)
+                                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                                }
+                                drawPath(path = wavePath, color = activeColor, style = activeStroke)
+                            }
+                            val gapDeg = if (p > 0.02f) 14f else 0f
+                            val trackStartDeg = -90f + p * 360f + gapDeg
+                            val trackSweepDeg = (360f - p * 360f - gapDeg * 2f).coerceAtLeast(0f)
+                            if (trackSweepDeg > 4f) {
+                                drawArc(
+                                    color = trackColor,
+                                    startAngle = trackStartDeg,
+                                    sweepAngle = trackSweepDeg,
+                                    useCenter = false,
+                                    topLeft = Offset(cx - baseR, cy - baseR),
+                                    size = Size(baseR * 2f, baseR * 2f),
+                                    style = trackStroke,
+                                )
+                            }
+                        }
+                    }
+                },
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = primaryLabel,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+            )
+            if (secondaryLabel != null) {
+                Text(
+                    text = secondaryLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Uniform single-line 46dp pill button so multi-button action rows never wrap onto 2 lines
+ * or render inconsistent button heights.
+ */
+@Composable
+fun MintaraUniformPillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val bg = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+        filled -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        filled -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(percent = 50),
+        color = bg,
+        contentColor = fg,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxHeight().padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }

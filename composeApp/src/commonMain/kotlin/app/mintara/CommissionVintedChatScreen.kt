@@ -1,6 +1,7 @@
 package app.mintara
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,17 +26,17 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -57,6 +59,8 @@ import app.mintara.designsystem.components.MintaraCard
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
+import app.mintara.designsystem.components.MintaraWavyLinearIndicator
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.domain.commissions.Commission
 import app.mintara.domain.commissions.CommissionAccountingEngine
@@ -64,6 +68,8 @@ import app.mintara.domain.commissions.CommissionBalanceSummary
 import app.mintara.domain.commissions.CommissionMessage
 import app.mintara.domain.commissions.CommissionPayment
 import app.mintara.domain.commissions.CommissionStatus
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,21 +90,46 @@ internal fun CommissionVintedWorkspaceScreen(
     val balance = remember(commission, payments) {
         CommissionAccountingEngine.calculateBalance(commission, payments)
     }
-    var subTab by remember { mutableStateOf(0) } // 0 = Vinted Chat, 1 = Spacious Order Status
+    var subTab by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(commission.id, connectedAccount?.accessToken) {
+        val acc = connectedAccount ?: return@LaunchedEffect
+        if (!commission.id.startsWith("web-")) return@LaunchedEffect
+        while (isActive) {
+            CommissionCloudSyncClient.pullRemoteMessages(acc, workspaceId, commission.id, deps.commissionRepository)
+            delay(4_000L)
+        }
+    }
 
     val onChangeStatus: (CommissionStatus) -> Unit = { next ->
         if (next != commission.status) {
             scope.launch {
                 val now = MintaraClock.nowEpochMillis()
+                val updateBody = "[Order Update] ${next.label}"
                 deps.commissionRepository.setStatusDirect(workspaceId, commission.id, next, now)
-                deps.commissionRepository.sendMessage(
+                val localMsg = deps.commissionRepository.sendMessage(
                     workspaceId = workspaceId,
                     commissionId = commission.id,
                     senderRole = "MAKER",
-                    body = "[Order Update] Status changed to ${next.label}",
+                    body = updateBody,
                     nowUtc = now,
                 )
+                if (connectedAccount != null) {
+                    CommissionCloudSyncClient.pushRemoteStatus(
+                        account = connectedAccount,
+                        commissionId = commission.id,
+                        status = next,
+                        quotedPriceMinor = commission.effectivePrice.minorUnits,
+                    )
+                    CommissionCloudSyncClient.pushRemoteMessage(
+                        account = connectedAccount,
+                        commissionId = commission.id,
+                        senderRole = "MAKER",
+                        body = updateBody,
+                        messageId = localMsg.id,
+                    )
+                }
             }
         }
     }
@@ -106,13 +137,14 @@ internal fun CommissionVintedWorkspaceScreen(
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
         VintedTopHeader(
             commission = commission,
+            connectedAccount = connectedAccount,
             onBack = onBack,
             onEdit = onEditCommission,
             onDelete = onDeleteCommission,
         )
         Spacer(modifier = Modifier.height(8.dp))
         MintaraExpressiveSegmentedBar(
-            options = listOf("Conversation (${messages.size})", "Status & Order"),
+            options = listOf("Chat (${messages.size})", "Status & Order"),
             selectedIndex = subTab,
             onSelect = { subTab = it },
         )
@@ -143,18 +175,22 @@ internal fun CommissionVintedWorkspaceScreen(
 @Composable
 private fun VintedTopHeader(
     commission: Commission,
+    connectedAccount: ConnectedCloudAccount?,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val trackPath = commission.clientVisibleNotes?.takeIf { it.startsWith("/public/c/") }
+    val host = (connectedAccount?.apiBaseUrl ?: DEFAULT_MINTARA_CLOUD_API_URL).removeSuffix("/api").trimEnd('/')
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to commissions")
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
         }
         Spacer(modifier = Modifier.width(10.dp))
@@ -165,18 +201,19 @@ private fun VintedTopHeader(
                 maxLines = 1,
             )
             Text(
-                text = buildString {
-                    append(commission.clientName)
-                    commission.clientContact?.let { append(" • $it") }
-                },
-                style = MaterialTheme.typography.bodySmall,
+                text = commission.clientName,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }
-        commission.clientContact?.let { contact ->
-            IconButton(onClick = { clipboard.setText(AnnotatedString(contact)) }) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy client contact")
+        if (trackPath != null) {
+            IconButton(onClick = { clipboard.setText(AnnotatedString("$host$trackPath")) }) {
+                Icon(Icons.Outlined.Link, contentDescription = "Copy client tracking & chat link")
+            }
+        } else if (commission.clientContact != null) {
+            IconButton(onClick = { clipboard.setText(AnnotatedString(commission.clientContact.orEmpty())) }) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy client email")
             }
         }
         IconButton(onClick = onEdit) {
@@ -204,6 +241,8 @@ private fun VintedConversationPane(
     var draft by remember { mutableStateOf("") }
     var senderRole by remember { mutableStateOf("MAKER") }
     val maxChars = connectedAccount?.limits?.maxMessageChars ?: 200
+    val isLiveWebOrder = commission.id.startsWith("web-")
+    val imagesUnlocked = connectedAccount?.limits?.commissionImagesEnabled == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         VintedPinnedOrderCard(
@@ -231,25 +270,41 @@ private fun VintedConversationPane(
         }
         VintedComposerBar(
             draft = draft,
-            senderRole = senderRole,
+            senderRole = if (isLiveWebOrder) "MAKER" else senderRole,
+            showRoleSwitch = !isLiveWebOrder,
+            imagesUnlocked = imagesUnlocked,
             maxChars = maxChars,
             clientName = commission.clientName,
             onSenderChange = { senderRole = it },
             onDraftChange = { draft = it.take(maxChars) },
+            onAttachImage = {
+                if (!imagesUnlocked) {
+                    AuthSessionUiMemory.openProUpgrade()
+                } else {
+                    draft = (draft + " [Photo Attached] ").trimStart().take(maxChars)
+                }
+            },
             onSend = {
+                val activeRole = if (isLiveWebOrder) "MAKER" else senderRole
                 val body = draft.trim().take(maxChars)
                 if (body.isNotEmpty()) {
                     draft = ""
                     scope.launch {
-                        deps.commissionRepository.sendMessage(
+                        val saved = deps.commissionRepository.sendMessage(
                             workspaceId = workspaceId,
                             commissionId = commission.id,
-                            senderRole = senderRole,
+                            senderRole = activeRole,
                             body = body,
                             nowUtc = MintaraClock.nowEpochMillis(),
                         )
                         if (connectedAccount != null) {
-                            CommissionCloudSyncClient.pushRemoteMessage(connectedAccount, commission.id, senderRole, body)
+                            CommissionCloudSyncClient.pushRemoteMessage(
+                                account = connectedAccount,
+                                commissionId = commission.id,
+                                senderRole = activeRole,
+                                body = body,
+                                messageId = saved.id,
+                            )
                         }
                     }
                 }
@@ -271,12 +326,18 @@ private fun VintedPinnedOrderCard(
         commission.status == CommissionStatus.CANCELLED -> StatusTone.NEGATIVE
         else -> StatusTone.WARNING
     }
+    val awaiting = setOf(
+        CommissionStatus.INQUIRY,
+        CommissionStatus.REQUESTED,
+        CommissionStatus.QUOTED,
+        CommissionStatus.AWAITING_APPROVAL,
+    )
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -284,30 +345,40 @@ private fun VintedPinnedOrderCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${commission.effectivePrice.formatPlain()} • ${commission.type.label}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        text = commission.effectivePrice.formatPlain(),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Text(
-                        text = "Paid ${balance.netPaid.formatPlain()} • Due ${balance.remainingBalance.formatPlain()}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Due ${balance.remainingBalance.formatPlain()}",
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 MintaraStatusBadge(label = commission.status.label, tone = tone)
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val awaiting = setOf(
-                    CommissionStatus.INQUIRY,
-                    CommissionStatus.REQUESTED,
-                    CommissionStatus.QUOTED,
-                    CommissionStatus.AWAITING_APPROVAL,
-                )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (commission.status in awaiting) {
-                    Button(onClick = onApprove) { Text("Accept Offer") }
+                    MintaraUniformPillButton(
+                        label = "Accept",
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = onApprove,
+                    )
                 }
-                OutlinedButton(onClick = onRecordPayment) { Text("Payment") }
-                OutlinedButton(onClick = onOpenStatusTab) { Text("Change Status") }
+                MintaraUniformPillButton(
+                    label = "Payment",
+                    modifier = Modifier.weight(1f),
+                    onClick = onRecordPayment,
+                )
+                MintaraUniformPillButton(
+                    label = "Status",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenStatusTab,
+                )
             }
         }
     }
@@ -316,22 +387,20 @@ private fun VintedPinnedOrderCard(
 @Composable
 private fun VintedStarterTemplatesCard(onPickTemplate: (String) -> Unit) {
     MintaraCard {
-        Text("Start the conversation", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-        Text(
-            "Tap a quick reply below or write a message. Status updates also appear automatically in this thread.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        listOf(
-            "Hi! Thanks for your request — quote & timeline look good to start!",
-            "Quick WIP update: your commission is underway and on schedule.",
-            "Finished and ready! Let me know once final payment is sent.",
-        ).forEach { tpl ->
-            OutlinedButton(
-                onClick = { onPickTemplate(tpl) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            ) { Text(tpl, maxLines = 1) }
+        Text("Quick Replies", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
+        Spacer(modifier = Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "Quote Ready 👋" to "Hi! Your quote & timeline are ready whenever you'd like to start.",
+                "In Progress ⚡" to "Quick update: your commission is underway and on schedule!",
+                "Ready to Deliver ✨" to "Finished and ready to deliver!",
+            ).forEach { (shortLabel, fullText) ->
+                MintaraUniformPillButton(
+                    label = shortLabel,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onPickTemplate(fullText) },
+                )
+            }
         }
     }
 }
@@ -345,10 +414,10 @@ private fun VintedMessageBubble(msg: CommissionMessage, clientName: String) {
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Text(
-                    text = msg.body.removePrefix("[Order Update] ").trim(),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    text = msg.body.removePrefix("[Order Update]").trim(),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                 )
             }
         }
@@ -362,7 +431,7 @@ private fun VintedMessageBubble(msg: CommissionMessage, clientName: String) {
     ) {
         if (!isMaker) {
             Box(
-                modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF5D1384)),
+                modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF5D1384)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(clientName.take(1).uppercase(), color = Color(0xFFF7D8FF), fontWeight = FontWeight.ExtraBold)
@@ -371,24 +440,18 @@ private fun VintedMessageBubble(msg: CommissionMessage, clientName: String) {
         }
         Surface(
             shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = if (isMaker) 20.dp else 4.dp,
-                bottomEnd = if (isMaker) 4.dp else 20.dp,
+                topStart = 22.dp,
+                topEnd = 22.dp,
+                bottomStart = if (isMaker) 22.dp else 5.dp,
+                bottomEnd = if (isMaker) 5.dp else 22.dp,
             ),
             color = if (isMaker) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.widthIn(max = 300.dp),
+            modifier = Modifier.widthIn(max = 310.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = if (isMaker) "You" else clientName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isMaker) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
+            Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
                 Text(
                     text = msg.body,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = if (isMaker) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -396,30 +459,42 @@ private fun VintedMessageBubble(msg: CommissionMessage, clientName: String) {
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun VintedComposerBar(
     draft: String,
     senderRole: String,
+    showRoleSwitch: Boolean,
+    imagesUnlocked: Boolean,
     maxChars: Int,
     clientName: String,
     onSenderChange: (String) -> Unit,
     onDraftChange: (String) -> Unit,
+    onAttachImage: () -> Unit,
     onSend: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = senderRole == "MAKER", onClick = { onSenderChange("MAKER") }, label = { Text("Send as You") })
-                FilterChip(selected = senderRole == "CLIENT", onClick = { onSenderChange("CLIENT") }, label = { Text("Log $clientName") })
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showRoleSwitch) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MintaraUniformPillButton(
+                    label = "Send as You",
+                    filled = senderRole == "MAKER",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSenderChange("MAKER") },
+                )
+                MintaraUniformPillButton(
+                    label = "Log $clientName",
+                    filled = senderRole == "CLIENT",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSenderChange("CLIENT") },
+                )
             }
-            Text(
-                text = "${draft.length}/$maxChars",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        if (draft.isNotEmpty()) {
+            MintaraWavyLinearIndicator(
+                progress = draft.length.toFloat() / maxChars.coerceAtLeast(1).toFloat(),
+                strokeWidth = 4.dp,
+                waveAmplitude = 3.dp,
             )
         }
         Row(
@@ -427,18 +502,38 @@ private fun VintedComposerBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onAttachImage)
+                    .alpha(if (imagesUnlocked) 1f else 0.42f),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = if (imagesUnlocked) "Attach image" else "Pro commission images",
+                    )
+                }
+            }
             OutlinedTextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                placeholder = { Text("Write a message or offer note…") },
-                shape = RoundedCornerShape(24.dp),
+                placeholder = { Text("Message…") },
+                shape = RoundedCornerShape(26.dp),
                 modifier = Modifier.weight(1f),
             )
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp),
+            ) {
                 IconButton(onClick = onSend) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Send message",
+                        contentDescription = "Send",
                         tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
@@ -454,19 +549,9 @@ private fun SpaciousCommissionStatusPane(
     onRecordPayment: () -> Unit,
     onSelectStatus: (CommissionStatus) -> Unit,
 ) {
-    val statusDescriptions = remember {
-        mapOf(
-            CommissionStatus.INQUIRY to "Initial question before formal quote",
-            CommissionStatus.REQUESTED to "Client submitted commission request details",
-            CommissionStatus.QUOTED to "Price quote and timeline sent to client",
-            CommissionStatus.AWAITING_APPROVAL to "Waiting for client confirmation or deposit",
-            CommissionStatus.ACCEPTED to "Approved and queued in your work schedule",
-            CommissionStatus.IN_PROGRESS to "Actively working on the project",
-            CommissionStatus.REVISION to "Client requested tweaks or revisions",
-            CommissionStatus.DELIVERED to "Delivered files or shipped item to client",
-            CommissionStatus.COMPLETED to "Paid in full and closed out",
-            CommissionStatus.CANCELLED to "Declined or cancelled order",
-        )
+    val stageProgress = remember(commission.status) {
+        val idx = CommissionStatus.entries.indexOf(commission.status).coerceAtLeast(0)
+        ((idx + 1).toFloat() / CommissionStatus.entries.size.toFloat()).coerceIn(0.1f, 1f)
     }
 
     LazyColumn(
@@ -482,47 +567,55 @@ private fun SpaciousCommissionStatusPane(
                     subtitle = commission.type.label,
                     containerColor = Color(0xFF235205),
                     contentColor = Color(0xFFD9F7A3),
-                    minHeight = 126.dp,
+                    minHeight = 130.dp,
                     modifier = Modifier.weight(1f),
                 )
                 MintaraBentoTile(
                     valueText = balance.remainingBalance.formatPlain(),
-                    label = if (balance.isFullyPaid) "Paid in Full" else "Remaining Due",
-                    subtitle = "Paid: ${balance.netPaid.formatPlain()}",
+                    label = if (balance.isFullyPaid) "Paid" else "Remaining",
+                    subtitle = "Paid ${balance.netPaid.formatPlain()}",
                     containerColor = Color(0xFF064C8C),
                     contentColor = Color(0xFFEAF4FF),
-                    minHeight = 126.dp,
+                    minHeight = 130.dp,
                     modifier = Modifier.weight(1f),
                     onClick = onRecordPayment,
                 )
             }
         }
         item {
-            OutlinedButton(onClick = onRecordPayment, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Payments, contentDescription = null)
-                Text("  Record Deposit / Payment / Refund")
+            MintaraCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = commission.status.label,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                    MintaraUniformPillButton(
+                        label = "Record Payment",
+                        icon = Icons.Outlined.Payments,
+                        onClick = onRecordPayment,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraWavyLinearIndicator(progress = stageProgress)
             }
-        }
-        item {
-            Text(
-                text = "Order Pipeline Status",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
         }
         items(CommissionStatus.entries, key = { it.name }) { st ->
             val active = commission.status == st
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.CheckCircle,
                 title = st.label,
-                subtitle = statusDescriptions[st].orEmpty(),
+                subtitle = if (active) "Active Stage" else "Tap to switch",
                 position = GroupPosition.SINGLE,
                 onClick = { onSelectStatus(st) },
                 trailing = {
                     if (active) {
                         MintaraStatusBadge(label = "Current", tone = StatusTone.POSITIVE)
                     } else {
-                        OutlinedButton(onClick = { onSelectStatus(st) }) { Text("Select") }
+                        MintaraUniformPillButton(label = "Select", onClick = { onSelectStatus(st) })
                     }
                 },
             )
