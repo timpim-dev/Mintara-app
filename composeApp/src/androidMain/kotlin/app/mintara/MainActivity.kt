@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import app.mintara.database.AndroidDatabaseDriverFactory
+import app.mintara.database.AndroidSecureKeyStore
 
 private object AndroidMintaraDepsHolder {
     @Volatile
@@ -17,7 +18,11 @@ private object AndroidMintaraDepsHolder {
 
     fun get(context: Context): MintaraDependencies =
         instance ?: synchronized(this) {
-            instance ?: MintaraDependencies(AndroidDatabaseDriverFactory(context.applicationContext)).also {
+            val appCtx = context.applicationContext
+            instance ?: MintaraDependencies(
+                driverFactory = AndroidDatabaseDriverFactory(appCtx),
+                keyStore = AndroidSecureKeyStore(appCtx),
+            ).also {
                 instance = it
             }
         }

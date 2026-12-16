@@ -93,7 +93,6 @@ import app.mintara.designsystem.theme.MintaraTheme
 import app.mintara.designsystem.theme.MintaraThemeSettings
 import app.mintara.designsystem.theme.ThemeMode
 import app.mintara.domain.finance.LedgerAccountingEngine
-import app.mintara.domain.model.BackendConnection
 import app.mintara.domain.model.Budget
 import app.mintara.domain.model.Category
 import app.mintara.domain.model.FinancialAccount
@@ -133,17 +132,17 @@ enum class MintaraDestination(
 @Composable
 fun MintaraApp(deps: MintaraDependencies) {
     var workspace by remember { mutableStateOf<LocalWorkspace?>(null) }
-    var currentDestination by remember { mutableStateOf(MintaraDestination.HOME) }
     var privacyMode by remember { mutableStateOf(false) }
     var ambientStyle by remember { mutableStateOf(AmbientShapeStyle.SCALLOPS) }
-    var connectedAccount by remember { mutableStateOf<ConnectedCloudAccount?>(null) }
-    var showAccountDialog by remember { mutableStateOf(false) }
+    var connectedAccount by remember(deps) {
+        mutableStateOf(AuthSessionUiMemory.cachedAccount ?: deps.cloudSessionStore.loadImmediate())
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(deps) {
-        workspace = deps.workspaceRepository.getOrCreateDefaultWorkspace(
-            nowUtc = MintaraClock.nowEpochMillis(),
-        )
+        val ws = deps.workspaceRepository.getOrCreateDefaultWorkspace(nowUtc = MintaraClock.nowEpochMillis())
+        workspace = ws
+        connectedAccount = syncRestoredCloudSession(deps, ws.id, connectedAccount)
     }
 
     val observedWs by deps.workspaceRepository.observeWorkspace().collectAsState(initial = workspace)
@@ -182,9 +181,15 @@ fun MintaraApp(deps: MintaraDependencies) {
                 )
             }
         }
-        val onSignOut: () -> Unit = {
-            connectedAccount = null
-            scope.launch { deps.backendRepository.disconnectToLocalOnly(activeWs.id, MintaraClock.nowEpochMillis()) }
+        val onAccountChange: (ConnectedCloudAccount?) -> Unit = { updatedAccount ->
+            connectedAccount = updatedAccount
+            scope.launch {
+                if (updatedAccount == null) {
+                    deps.cloudSessionStore.clear(activeWs.id)
+                } else {
+                    deps.cloudSessionStore.save(activeWs.id, updatedAccount)
+                }
+            }
         }
         val appearance = AppearanceHostState(
             themeSettings = themeSettings,
@@ -194,51 +199,53 @@ fun MintaraApp(deps: MintaraDependencies) {
             onAmbientStyleChange = { ambientStyle = it },
             onTogglePrivacy = { privacyMode = !privacyMode },
             onThemeSettingsChange = onThemeChange,
-            onOpenAccountAuth = { showAccountDialog = true },
-            onSignOut = onSignOut,
+            onOpenAccountAuth = { AuthSessionUiMemory.isAuthDialogOpen = true },
+            onAccountChange = onAccountChange,
         )
 
         AdaptiveAppScaffold(
-            currentDestination = currentDestination,
-            onNavigate = { currentDestination = it },
+            currentDestination = AuthSessionUiMemory.currentDestination,
+            onNavigate = { AuthSessionUiMemory.currentDestination = it },
         ) { modifier ->
             Box(modifier = modifier.fillMaxSize()) {
                 MintaraDestinationHost(
-                    destination = currentDestination,
+                    destination = AuthSessionUiMemory.currentDestination,
                     financeState = financeState,
                     deps = deps,
                     appearance = appearance,
-                    onNavigate = { currentDestination = it },
+                    onNavigate = { AuthSessionUiMemory.currentDestination = it },
                 )
             }
         }
 
-        if (showAccountDialog) {
+        if (AuthSessionUiMemory.isAuthDialogOpen) {
             CloudAccountAuthDialog(
                 connectedAccount = connectedAccount,
-                onDismiss = { showAccountDialog = false },
-                onAuthenticated = { account ->
-                    connectedAccount = account
-                    scope.launch {
-                        deps.backendRepository.connectRemoteBackend(account.toBackendConnection(activeWs.id))
-                    }
-                },
-                onSignOut = onSignOut,
+                onDismiss = { AuthSessionUiMemory.isAuthDialogOpen = false },
+                onAccountChange = onAccountChange,
             )
         }
     }
 }
 
-private fun ConnectedCloudAccount.toBackendConnection(workspaceId: String): BackendConnection =
-    BackendConnection(
-        workspaceId = workspaceId,
-        mode = backendMode,
-        baseUrl = apiBaseUrl,
-        serverFingerprint = null,
-        lastSyncAtUtc = null,
-        status = "CONNECTED",
-        updatedAtUtc = MintaraClock.nowEpochMillis(),
-    )
+private suspend fun syncRestoredCloudSession(
+    deps: MintaraDependencies,
+    workspaceId: String,
+    current: ConnectedCloudAccount?,
+): ConnectedCloudAccount? {
+    val restored = current ?: deps.cloudSessionStore.loadImmediate() ?: return null
+    return when (val refreshed = CloudAuthClient.refreshAccount(restored)) {
+        is SessionRefreshOutcome.Updated -> {
+            deps.cloudSessionStore.save(workspaceId, refreshed.account)
+            refreshed.account
+        }
+        SessionRefreshOutcome.Unauthorized -> {
+            deps.cloudSessionStore.clear(workspaceId)
+            null
+        }
+        SessionRefreshOutcome.OfflineOrUnchanged -> restored
+    }
+}
 
 @Composable
 private fun rememberWorkspaceFinanceState(
@@ -389,7 +396,7 @@ private data class AppearanceHostState(
     val onTogglePrivacy: () -> Unit,
     val onThemeSettingsChange: (MintaraThemeSettings) -> Unit,
     val onOpenAccountAuth: () -> Unit,
-    val onSignOut: () -> Unit,
+    val onAccountChange: (ConnectedCloudAccount?) -> Unit,
 )
 
 @Composable
@@ -831,7 +838,7 @@ private fun SettingsShellScreen(
             AccountSummarySettingsCard(
                 connectedAccount = appearance.connectedAccount,
                 onOpenAuthDialog = appearance.onOpenAccountAuth,
-                onSignOut = appearance.onSignOut,
+                onAccountChange = appearance.onAccountChange,
             )
         }
         item { AppearanceSettingsCard(settings = settings, onSettingsChange = appearance.onThemeSettingsChange) }
