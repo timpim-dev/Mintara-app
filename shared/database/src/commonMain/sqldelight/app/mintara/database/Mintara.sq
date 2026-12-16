@@ -133,17 +133,47 @@ insertBudget:
 INSERT INTO budget(
     id, workspace_id, name, category_id, period_type, start_date_iso, end_date_iso,
     limit_minor, currency_code, rollover_enabled, alert_threshold_pct, is_template,
+    recurrence_days, anchor_utc,
     created_at_utc, updated_at_utc, is_deleted, deleted_at_utc, entity_version
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 1);
 
 updateBudget:
 UPDATE budget
-SET name = ?, limit_minor = ?, updated_at_utc = ?, entity_version = entity_version + 1
+SET name = ?, limit_minor = ?, period_type = ?, recurrence_days = ?, updated_at_utc = ?, entity_version = entity_version + 1
 WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
 
 softDeleteBudget:
 UPDATE budget
 SET is_deleted = 1, deleted_at_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
+WHERE id = ? AND workspace_id = ?;
+
+-- Scheduled Incomes
+selectScheduledIncomes:
+SELECT * FROM scheduled_income
+WHERE workspace_id = ? AND is_deleted = 0
+ORDER BY next_credit_at_utc ASC, title ASC;
+
+insertScheduledIncome:
+INSERT INTO scheduled_income(
+    id, workspace_id, account_id, title, source_name, amount_minor, currency_code,
+    recurrence_mode, interval_days, next_credit_at_utc, auto_deposit, is_active,
+    created_at_utc, updated_at_utc, is_deleted
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0);
+
+updateScheduledIncome:
+UPDATE scheduled_income
+SET title = ?, source_name = ?, account_id = ?, amount_minor = ?, currency_code = ?,
+    recurrence_mode = ?, interval_days = ?, auto_deposit = ?, updated_at_utc = ?
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+advanceScheduledIncomeNextDate:
+UPDATE scheduled_income
+SET next_credit_at_utc = ?, updated_at_utc = ?
+WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
+
+softDeleteScheduledIncome:
+UPDATE scheduled_income
+SET is_deleted = 1, updated_at_utc = ?
 WHERE id = ? AND workspace_id = ?;
 
 -- Sync Outbox & Audit

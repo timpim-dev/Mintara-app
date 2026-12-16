@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mintara.designsystem.theme.LocalMintaraSemanticColors
 import app.mintara.designsystem.theme.MintaraSpacing
@@ -160,7 +162,10 @@ fun MintaraStatusBadge(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -227,12 +232,11 @@ fun MintaraEmptyState(
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(modifier = Modifier.height(MintaraSpacing.xs))
-                Button(
+                MintaraUniformPillButton(
+                    label = actionLabel,
+                    filled = true,
                     onClick = onAction,
-                    modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-                ) {
-                    Text(actionLabel)
-                }
+                )
             }
         }
     }
@@ -283,12 +287,10 @@ fun MintaraErrorState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (onRetry != null) {
-                OutlinedButton(
+                MintaraUniformPillButton(
+                    label = "Retry",
                     onClick = onRetry,
-                    modifier = Modifier.defaultMinSize(minHeight = MintaraSpacing.minTouchTarget),
-                ) {
-                    Text("Retry")
-                }
+                )
             }
         }
     }

@@ -99,9 +99,12 @@ import app.mintara.domain.model.Category
 import app.mintara.domain.model.FinancialAccount
 import app.mintara.domain.model.LedgerTransaction
 import app.mintara.domain.model.LocalWorkspace
+import app.mintara.domain.model.ScheduledIncome
 import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.subscriptions.Subscription
 import app.mintara.domain.subscriptions.SubscriptionCandidate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mintara.composeapp.generated.resources.Res
 import mintara.composeapp.generated.resources.mintara_logo
@@ -114,6 +117,7 @@ data class WorkspaceFinanceState(
     val categories: List<Category>,
     val transactions: List<LedgerTransaction>,
     val budgets: List<Budget>,
+    val scheduledIncomes: List<ScheduledIncome> = emptyList(),
     val subscriptions: List<Subscription> = emptyList(),
     val subscriptionCandidates: List<SubscriptionCandidate> = emptyList(),
 )
@@ -169,6 +173,12 @@ fun MintaraApp(deps: MintaraDependencies) {
         }
 
         val financeState = rememberWorkspaceFinanceState(activeWs, deps)
+        MintaraBackgroundEventMonitor(
+            workspaceId = activeWs.id,
+            deps = deps,
+            financeState = financeState,
+            connectedAccount = connectedAccount,
+        )
         val onThemeChange: (MintaraThemeSettings) -> Unit = { updated ->
             scope.launch {
                 deps.workspaceRepository.updatePreferences(
@@ -254,6 +264,107 @@ private fun MintaraModalOverlays(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
+@Composable
+private fun MintaraBackgroundEventMonitor(
+    workspaceId: String,
+    deps: MintaraDependencies,
+    financeState: WorkspaceFinanceState,
+    connectedAccount: ConnectedCloudAccount?,
+) {
+    val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
+    val notifiedKeys = remember { mutableSetOf<String>() }
+
+    // Process due scheduled incomes & budget threshold alerts
+    LaunchedEffect(financeState.scheduledIncomes, financeState.budgets, financeState.transactions.size) {
+        val now = MintaraClock.nowEpochMillis()
+        financeState.scheduledIncomes
+            .filter { it.isActive && it.nextCreditAtUtc <= now }
+            .forEach { inc ->
+                if (inc.autoDeposit) {
+                    val tx = deps.financeRepository.collectScheduledIncomeNow(workspaceId, inc.id, now)
+                    if (tx != null && notifiedKeys.add("inc-${inc.id}-${inc.nextCreditAtUtc}")) {
+                        MintaraNotifier.notify(
+                            id = ("inc-${inc.id}").hashCode(),
+                            channel = MintaraNotificationChannel.FINANCE,
+                            title = "Scheduled Income Deposited",
+                            body = "+${inc.amount.formatPlain()} (${inc.title}) credited automatically.",
+                        )
+                    }
+                } else if (notifiedKeys.add("inc-due-${inc.id}-${inc.nextCreditAtUtc}")) {
+                    MintaraNotifier.notify(
+                        id = ("inc-due-${inc.id}").hashCode(),
+                        channel = MintaraNotificationChannel.FINANCE,
+                        title = "Scheduled Income Ready",
+                        body = "${inc.title} (+${inc.amount.formatPlain()}) is due to collect.",
+                    )
+                }
+            }
+
+        financeState.budgets.forEach { budget ->
+            val progress = LedgerAccountingEngine.evaluateBudget(budget, financeState.transactions, nowUtc = now)
+            if (progress.isOverspent && notifiedKeys.add("budget-over-${budget.id}-${progress.cycleIndex}")) {
+                MintaraNotifier.notify(
+                    id = ("budget-over-${budget.id}").hashCode(),
+                    channel = MintaraNotificationChannel.FINANCE,
+                    title = "Budget Exceeded: ${budget.name}",
+                    body = "Spent ${progress.spent.formatPlain()} of ${budget.limit.formatPlain()} (${budget.cadenceLabel}).",
+                )
+            } else if (progress.isAlertThresholdReached && notifiedKeys.add("budget-warn-${budget.id}-${progress.cycleIndex}")) {
+                MintaraNotifier.notify(
+                    id = ("budget-warn-${budget.id}").hashCode(),
+                    channel = MintaraNotificationChannel.FINANCE,
+                    title = "Budget Alert: ${budget.name}",
+                    body = "${progress.remaining.formatPlain()} left • ${progress.daysRemaining}d remaining.",
+                )
+            }
+        }
+    }
+
+    // Poll cloud for new commission requests & new client messages every 18s while connected
+    LaunchedEffect(connectedAccount?.accessToken, workspaceId) {
+        val acc = connectedAccount ?: return@LaunchedEffect
+        while (isActive) {
+            val existingIds = commissions.map { it.id }.toSet()
+            val imported = CommissionCloudSyncClient.pullRemoteSubmissions(
+                account = acc,
+                workspaceId = workspaceId,
+                repository = deps.commissionRepository,
+                existingIds = existingIds,
+                nowUtc = MintaraClock.nowEpochMillis(),
+            )
+            if (imported > 0) {
+                MintaraNotifier.notify(
+                    id = ("new-comm-${MintaraClock.nowEpochMillis()}").hashCode(),
+                    channel = MintaraNotificationChannel.COMMISSIONS,
+                    title = "New Commission Request",
+                    body = "$imported new commission request(s) received.",
+                )
+            }
+            commissions.filter { it.id.startsWith("web-") }.forEach { comm ->
+                val newlyPulled = CommissionCloudSyncClient.pullRemoteMessages(
+                    account = acc,
+                    workspaceId = workspaceId,
+                    commissionId = comm.id,
+                    repository = deps.commissionRepository,
+                )
+                newlyPulled.filter { it.senderRole == "CLIENT" && !it.body.startsWith("[Order Embed]") }
+                    .forEach { msg ->
+                        if (notifiedKeys.add("msg-${msg.messageId}")) {
+                            MintaraNotifier.notify(
+                                id = msg.messageId.hashCode(),
+                                channel = MintaraNotificationChannel.COMMISSIONS,
+                                title = "Message from ${comm.clientName}",
+                                body = msg.body,
+                            )
+                        }
+                    }
+            }
+            delay(18_000L)
+        }
+    }
+}
+
 private suspend fun syncRestoredCloudSession(
     deps: MintaraDependencies,
     workspaceId: String,
@@ -282,15 +393,17 @@ private fun rememberWorkspaceFinanceState(
     val categories by deps.financeRepository.observeCategories(activeWs.id).collectAsState(initial = emptyList())
     val transactions by deps.financeRepository.observeTransactions(activeWs.id).collectAsState(initial = emptyList())
     val budgets by deps.financeRepository.observeBudgets(activeWs.id).collectAsState(initial = emptyList())
+    val scheduledIncomes by deps.financeRepository.observeScheduledIncomes(activeWs.id).collectAsState(initial = emptyList())
     val subscriptions by deps.subscriptionRepository.observeSubscriptions(activeWs.id).collectAsState(initial = emptyList())
     val candidates by deps.subscriptionRepository.observePendingCandidates(activeWs.id).collectAsState(initial = emptyList())
-    return remember(activeWs, accounts, categories, transactions, budgets, subscriptions, candidates) {
+    return remember(activeWs, accounts, categories, transactions, budgets, scheduledIncomes, subscriptions, candidates) {
         WorkspaceFinanceState(
             workspace = activeWs,
             accounts = accounts,
             categories = categories,
             transactions = transactions,
             budgets = budgets,
+            scheduledIncomes = scheduledIncomes,
             subscriptions = subscriptions,
             subscriptionCandidates = candidates,
         )

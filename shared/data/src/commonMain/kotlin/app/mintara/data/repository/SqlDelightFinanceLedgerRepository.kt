@@ -12,9 +12,12 @@ import app.mintara.domain.model.Budget
 import app.mintara.domain.model.Category
 import app.mintara.domain.model.CategoryKind
 import app.mintara.domain.model.FinancialAccount
+import app.mintara.domain.model.IncomeRecurrenceMode
 import app.mintara.domain.model.LedgerTransaction
+import app.mintara.domain.model.ScheduledIncome
 import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.repository.FinanceLedgerRepository
+import app.mintara.domain.repository.NewScheduledIncomeRequest
 import app.mintara.domain.repository.NewTransactionRequest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+@Suppress("LargeClass")
 class SqlDelightFinanceLedgerRepository(
     private val database: MintaraDatabase,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -114,6 +118,33 @@ class SqlDelightFinanceLedgerRepository(
                         rolloverEnabled = it.rollover_enabled != 0L,
                         alertThresholdPct = it.alert_threshold_pct.toInt(),
                         isTemplate = it.is_template != 0L,
+                        recurrenceDays = it.recurrence_days.toInt().coerceAtLeast(1),
+                        anchorUtc = it.anchor_utc,
+                    )
+                }
+            }
+
+    override fun observeScheduledIncomes(workspaceId: String): Flow<List<ScheduledIncome>> =
+        database.mintaraQueries.selectScheduledIncomes(workspaceId)
+            .asFlow()
+            .mapToList(ioDispatcher)
+            .map { rows ->
+                rows.map {
+                    val currency = CurrencyCode(it.currency_code)
+                    val mode = runCatching { IncomeRecurrenceMode.valueOf(it.recurrence_mode) }
+                        .getOrDefault(IncomeRecurrenceMode.MONTHLY)
+                    ScheduledIncome(
+                        id = it.id,
+                        workspaceId = it.workspace_id,
+                        accountId = it.account_id,
+                        title = it.title,
+                        sourceName = it.source_name,
+                        amount = Money(it.amount_minor, currency),
+                        recurrenceMode = mode,
+                        intervalDays = it.interval_days.toInt().coerceAtLeast(1),
+                        nextCreditAtUtc = it.next_credit_at_utc,
+                        autoDeposit = it.auto_deposit != 0L,
+                        isActive = it.is_active != 0L,
                     )
                 }
             }
@@ -432,6 +463,7 @@ class SqlDelightFinanceLedgerRepository(
         }
     }
 
+    @Suppress("LongParameterList")
     override suspend fun createBudget(
         workspaceId: String,
         name: String,
@@ -442,18 +474,23 @@ class SqlDelightFinanceLedgerRepository(
         rolloverEnabled: Boolean,
         alertThresholdPct: Int,
         nowUtc: Long,
+        periodType: String,
+        recurrenceDays: Int,
     ): Budget = withContext(ioDispatcher) {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "Budget name must not be empty" }
         require(limit.isPositive) { "Budget limit must be positive" }
         require(alertThresholdPct in 1..100) { "Alert threshold must be 1..100" }
+        val normalizedPeriod = if (periodType == "CUSTOM") "CUSTOM" else "MONTHLY"
+        val cleanDays = if (normalizedPeriod == "MONTHLY") 30 else recurrenceDays.coerceIn(1, 3650)
+        val dayStartUtc = nowUtc - (nowUtc % 86_400_000L)
         val id = IdGenerator.newUuid()
         database.mintaraQueries.insertBudget(
             id = id,
             workspace_id = workspaceId,
             name = trimmed,
             category_id = categoryId,
-            period_type = "MONTHLY",
+            period_type = normalizedPeriod,
             start_date_iso = startDateIso,
             end_date_iso = endDateIso,
             limit_minor = limit.minorUnits,
@@ -461,6 +498,8 @@ class SqlDelightFinanceLedgerRepository(
             rollover_enabled = if (rolloverEnabled) 1L else 0L,
             alert_threshold_pct = alertThresholdPct.toLong(),
             is_template = 0L,
+            recurrence_days = cleanDays.toLong(),
+            anchor_utc = dayStartUtc,
             created_at_utc = nowUtc,
             updated_at_utc = nowUtc,
         )
@@ -469,11 +508,14 @@ class SqlDelightFinanceLedgerRepository(
             workspaceId = workspaceId,
             name = trimmed,
             categoryId = categoryId,
+            periodType = normalizedPeriod,
             startDateIso = startDateIso,
             endDateIso = endDateIso,
             limit = limit,
             rolloverEnabled = rolloverEnabled,
             alertThresholdPct = alertThresholdPct,
+            recurrenceDays = cleanDays,
+            anchorUtc = dayStartUtc,
         )
     }
 
@@ -483,14 +525,20 @@ class SqlDelightFinanceLedgerRepository(
         name: String,
         limit: Money,
         nowUtc: Long,
+        periodType: String,
+        recurrenceDays: Int,
     ) {
         withContext(ioDispatcher) {
             val trimmed = name.trim()
             require(trimmed.isNotEmpty()) { "Budget name must not be empty" }
             require(limit.isPositive) { "Budget limit must be positive" }
+            val normalizedPeriod = if (periodType == "CUSTOM") "CUSTOM" else "MONTHLY"
+            val cleanDays = if (normalizedPeriod == "MONTHLY") 30 else recurrenceDays.coerceIn(1, 3650)
             database.mintaraQueries.updateBudget(
                 name = trimmed,
                 limit_minor = limit.minorUnits,
+                period_type = normalizedPeriod,
+                recurrence_days = cleanDays.toLong(),
                 updated_at_utc = nowUtc,
                 id = budgetId,
                 workspace_id = workspaceId,
@@ -504,6 +552,141 @@ class SqlDelightFinanceLedgerRepository(
                 deleted_at_utc = nowUtc,
                 updated_at_utc = nowUtc,
                 id = budgetId,
+                workspace_id = workspaceId,
+            )
+        }
+    }
+
+    override suspend fun createScheduledIncome(request: NewScheduledIncomeRequest): ScheduledIncome =
+        withContext(ioDispatcher) {
+            val cleanTitle = request.title.trim()
+            require(cleanTitle.isNotEmpty()) { "Income title must not be empty" }
+            require(request.amount.isPositive) { "Income amount must be positive" }
+            val acc = requireNotNull(
+                database.mintaraQueries.selectAccountById(request.accountId, request.workspaceId).executeAsOneOrNull(),
+            ) { "Target account not found" }
+            require(acc.currency_code == request.amount.currency.code) { "Account currency mismatch" }
+            val cleanDays = when (request.recurrenceMode) {
+                IncomeRecurrenceMode.WEEKLY -> 7
+                IncomeRecurrenceMode.MONTHLY -> 30
+                IncomeRecurrenceMode.CUSTOM_DAYS -> request.intervalDays.coerceIn(1, 3650)
+            }
+            val id = IdGenerator.newUuid()
+            database.mintaraQueries.insertScheduledIncome(
+                id = id,
+                workspace_id = request.workspaceId,
+                account_id = request.accountId,
+                title = cleanTitle,
+                source_name = request.sourceName.trim().ifEmpty { cleanTitle },
+                amount_minor = request.amount.minorUnits,
+                currency_code = request.amount.currency.code,
+                recurrence_mode = request.recurrenceMode.name,
+                interval_days = cleanDays.toLong(),
+                next_credit_at_utc = request.nextCreditAtUtc,
+                auto_deposit = if (request.autoDeposit) 1L else 0L,
+                created_at_utc = request.nowUtc,
+                updated_at_utc = request.nowUtc,
+            )
+            ScheduledIncome(
+                id = id,
+                workspaceId = request.workspaceId,
+                accountId = request.accountId,
+                title = cleanTitle,
+                sourceName = request.sourceName.trim().ifEmpty { cleanTitle },
+                amount = request.amount,
+                recurrenceMode = request.recurrenceMode,
+                intervalDays = cleanDays,
+                nextCreditAtUtc = request.nextCreditAtUtc,
+                autoDeposit = request.autoDeposit,
+            )
+        }
+
+    override suspend fun updateScheduledIncome(incomeId: String, request: NewScheduledIncomeRequest) {
+        withContext(ioDispatcher) {
+            val cleanTitle = request.title.trim()
+            require(cleanTitle.isNotEmpty() && request.amount.isPositive) { "Valid title and amount required" }
+            val cleanDays = when (request.recurrenceMode) {
+                IncomeRecurrenceMode.WEEKLY -> 7
+                IncomeRecurrenceMode.MONTHLY -> 30
+                IncomeRecurrenceMode.CUSTOM_DAYS -> request.intervalDays.coerceIn(1, 3650)
+            }
+            database.mintaraQueries.updateScheduledIncome(
+                title = cleanTitle,
+                source_name = request.sourceName.trim().ifEmpty { cleanTitle },
+                account_id = request.accountId,
+                amount_minor = request.amount.minorUnits,
+                currency_code = request.amount.currency.code,
+                recurrence_mode = request.recurrenceMode.name,
+                interval_days = cleanDays.toLong(),
+                auto_deposit = if (request.autoDeposit) 1L else 0L,
+                updated_at_utc = request.nowUtc,
+                id = incomeId,
+                workspace_id = request.workspaceId,
+            )
+        }
+    }
+
+    override suspend fun collectScheduledIncomeNow(
+        workspaceId: String,
+        incomeId: String,
+        nowUtc: Long,
+    ): LedgerTransaction? = withContext(ioDispatcher) {
+        val row = database.mintaraQueries.selectScheduledIncomes(workspaceId)
+            .executeAsList()
+            .firstOrNull { it.id == incomeId }
+            ?: return@withContext null
+        val acc = database.mintaraQueries.selectAccountById(row.account_id, workspaceId).executeAsOneOrNull()
+            ?: return@withContext null
+        val amount = Money(row.amount_minor, CurrencyCode(acc.currency_code))
+        val txId = IdGenerator.newUuid()
+        val intervalMs = row.interval_days.coerceAtLeast(1L) * 86_400_000L
+        val baseNext = maxOf(row.next_credit_at_utc, nowUtc)
+        val nextUtc = baseNext + intervalMs
+        database.transaction {
+            database.mintaraQueries.insertTransaction(
+                id = txId,
+                workspace_id = workspaceId,
+                account_id = acc.id,
+                category_id = null,
+                kind = TransactionKind.INCOME.name,
+                amount_minor = amount.minorUnits,
+                currency_code = amount.currency.code,
+                occurred_at_utc = nowUtc,
+                payee = row.title,
+                notes = "Scheduled income (${row.source_name})",
+                tags_json = "[]",
+                receipt_file_id = null,
+                transfer_id = null,
+                import_dedupe_hash = null,
+                is_pending = 0L,
+                created_at_utc = nowUtc,
+                updated_at_utc = nowUtc,
+            )
+            database.mintaraQueries.advanceScheduledIncomeNextDate(
+                next_credit_at_utc = nextUtc,
+                updated_at_utc = nowUtc,
+                id = incomeId,
+                workspace_id = workspaceId,
+            )
+        }
+        LedgerTransaction(
+            id = txId,
+            workspaceId = workspaceId,
+            accountId = acc.id,
+            kind = TransactionKind.INCOME,
+            amount = amount,
+            occurredAtUtc = nowUtc,
+            payee = row.title,
+            createdAtUtc = nowUtc,
+            updatedAtUtc = nowUtc,
+        )
+    }
+
+    override suspend fun deleteScheduledIncome(workspaceId: String, incomeId: String, nowUtc: Long) {
+        withContext(ioDispatcher) {
+            database.mintaraQueries.softDeleteScheduledIncome(
+                updated_at_utc = nowUtc,
+                id = incomeId,
                 workspace_id = workspaceId,
             )
         }

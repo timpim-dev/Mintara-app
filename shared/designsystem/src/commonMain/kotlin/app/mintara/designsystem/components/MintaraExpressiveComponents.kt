@@ -906,3 +906,32 @@ fun MintaraUniformPillButton(
         }
     }
 }
+
+/**
+ * Uniform M3 Expressive pill action row for AlertDialogs (replaces unstyled TextButtons).
+ */
+@Composable
+fun MintaraDialogActionRow(
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissLabel: String = "Cancel",
+    confirmEnabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MintaraUniformPillButton(
+            label = dismissLabel,
+            onClick = onDismiss,
+        )
+        MintaraUniformPillButton(
+            label = confirmLabel,
+            filled = true,
+            enabled = confirmEnabled,
+            onClick = onConfirm,
+        )
+    }
+}

@@ -129,4 +129,51 @@ data class Budget(
     val rolloverEnabled: Boolean = false,
     val alertThresholdPct: Int = 80,
     val isTemplate: Boolean = false,
-)
+    val recurrenceDays: Int = 30,
+    val anchorUtc: Long = 0L,
+) {
+    val effectiveCycleDays: Int
+        get() = if (periodType == "MONTHLY") 30 else recurrenceDays.coerceAtLeast(1)
+
+    val cadenceLabel: String
+        get() = when {
+            periodType == "MONTHLY" -> "Monthly"
+            recurrenceDays == 7 -> "Weekly"
+            else -> "Every $effectiveCycleDays days"
+        }
+}
+
+enum class IncomeRecurrenceMode(val label: String, val defaultDays: Int) {
+    WEEKLY("Weekly", 7),
+    MONTHLY("Monthly", 30),
+    CUSTOM_DAYS("Every X Days", 14),
+}
+
+@Serializable
+data class ScheduledIncome(
+    val id: String,
+    val workspaceId: String,
+    val accountId: String,
+    val title: String,
+    val sourceName: String,
+    val amount: Money,
+    val recurrenceMode: IncomeRecurrenceMode,
+    val intervalDays: Int = 30,
+    val nextCreditAtUtc: Long,
+    val autoDeposit: Boolean = true,
+    val isActive: Boolean = true,
+) {
+    val effectiveIntervalDays: Int
+        get() = when (recurrenceMode) {
+            IncomeRecurrenceMode.WEEKLY -> 7
+            IncomeRecurrenceMode.MONTHLY -> 30
+            IncomeRecurrenceMode.CUSTOM_DAYS -> intervalDays.coerceAtLeast(1)
+        }
+
+    val cadenceLabel: String
+        get() = when (recurrenceMode) {
+            IncomeRecurrenceMode.WEEKLY -> "Weekly"
+            IncomeRecurrenceMode.MONTHLY -> "Monthly"
+            IncomeRecurrenceMode.CUSTOM_DAYS -> "Every $effectiveIntervalDays days"
+        }
+}

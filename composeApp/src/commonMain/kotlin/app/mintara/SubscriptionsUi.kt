@@ -41,11 +41,14 @@ import app.mintara.core.money.Money
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
+import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.subscriptions.BillingIntervalUnit
@@ -99,9 +102,18 @@ internal fun LazyListScope.subscriptionsTabItems(
                 Spacer(modifier = Modifier.height(MintaraSpacing.sm))
                 Text(candidate.explanation, style = MaterialTheme.typography.bodyMedium)
                 Spacer(modifier = Modifier.height(MintaraSpacing.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                    Button(onClick = { onConfirmCandidate(candidate.id) }) { Text("Confirm") }
-                    OutlinedButton(onClick = { onDismissCandidate(candidate.id) }) { Text("Dismiss") }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
+                    MintaraUniformPillButton(
+                        label = "Confirm",
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onConfirmCandidate(candidate.id) },
+                    )
+                    MintaraUniformPillButton(
+                        label = "Dismiss",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDismissCandidate(candidate.id) },
+                    )
                 }
             }
         }
@@ -161,31 +173,40 @@ internal fun LazyListScope.subscriptionsTabItems(
 @Composable
 internal fun AddSubscriptionDialog(
     onDismiss: () -> Unit,
-    onSave: (String, Money, BillingIntervalUnit) -> Unit,
+    onSave: (String, Money, BillingIntervalUnit, Int) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf(CurrencyCode.USD) }
+    var currency by remember { mutableStateOf(CurrencyCode.EUR) }
     var amountStr by remember { mutableStateOf("9.99") }
     var unit by remember { mutableStateOf(BillingIntervalUnit.MONTHLY) }
+    var customDaysStr by remember { mutableStateOf("14") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Subscription") },
+        title = { Text("Add Recurring Bill") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name / Provider") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Bill / Provider") })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         BillingIntervalUnit.WEEKLY,
                         BillingIntervalUnit.MONTHLY,
+                        BillingIntervalUnit.CUSTOM_DAYS,
                         BillingIntervalUnit.ANNUAL,
                     ).forEach { u ->
                         FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
                     }
                 }
+                if (unit == BillingIntervalUnit.CUSTOM_DAYS) {
+                    OutlinedTextField(
+                        value = customDaysStr,
+                        onValueChange = { customDaysStr = it.filter(Char::isDigit) },
+                        label = { Text("Repeat every X days") },
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
+                    listOf(CurrencyCode.EUR, CurrencyCode.USD, CurrencyCode.GBP).forEach { c ->
                         FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
                     }
                 }
@@ -198,18 +219,21 @@ internal fun AddSubscriptionDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, currency) }.getOrNull()
-                    if (name.isBlank() || parsed == null || !parsed.isPositive) {
-                        error = "Enter a valid name and positive amount"
+                    val count = if (unit == BillingIntervalUnit.CUSTOM_DAYS) (customDaysStr.toIntOrNull() ?: 0) else 1
+                    val invalidAmt = parsed == null || !parsed.isPositive
+                    if (name.isBlank() || invalidAmt || count <= 0) {
+                        error = "Enter a valid name, amount, and interval"
                     } else {
-                        onSave(name, parsed, unit)
+                        onSave(name, parsed, unit, count)
                     }
                 },
-            ) { Text("Save") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -244,9 +268,17 @@ internal fun MoneyItemEditDialogsHost(
         EditBudgetDialog(
             budget = b,
             onDismiss = onDismissBudget,
-            onSave = { name, limit ->
+            onSave = { name, limit, pType, rDays ->
                 scope.launch {
-                    repository.updateBudget(workspaceId, b.id, name, limit, app.mintara.core.time.MintaraClock.nowEpochMillis())
+                    repository.updateBudget(
+                        workspaceId = workspaceId,
+                        budgetId = b.id,
+                        name = name,
+                        limit = limit,
+                        nowUtc = app.mintara.core.time.MintaraClock.nowEpochMillis(),
+                        periodType = pType,
+                        recurrenceDays = rDays,
+                    )
                     onDismissBudget()
                 }
             },
@@ -303,46 +335,84 @@ private fun EditTransactionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val parsed = runCatching { Money.parse(amountStr, tx.amount.currency) }.getOrNull()
-                if (parsed == null || !parsed.isPositive) error = "Enter valid positive amount" else onSave(kind, parsed, payee)
-            }) { Text("Save") }
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
+                    val parsed = runCatching { Money.parse(amountStr, tx.amount.currency) }.getOrNull()
+                    if (parsed == null || !parsed.isPositive) error = "Enter valid positive amount" else onSave(kind, parsed, payee)
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 private fun EditBudgetDialog(
     budget: app.mintara.domain.model.Budget,
     onDismiss: () -> Unit,
-    onSave: (String, Money) -> Unit,
+    onSave: (String, Money, String, Int) -> Unit,
 ) {
     var name by remember(budget.id) { mutableStateOf(budget.name) }
     var limitStr by remember(budget.id) { mutableStateOf(budget.limit.formatPlain().substringBefore(' ')) }
+    val initPeriodIdx = when {
+        budget.periodType == "MONTHLY" -> 1
+        budget.recurrenceDays == 7 -> 0
+        else -> 2
+    }
+    var periodIdx by remember(budget.id) { mutableStateOf(initPeriodIdx) }
+    var customDaysStr by remember(budget.id) { mutableStateOf(budget.recurrenceDays.toString()) }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Budget") },
+        title = { Text("Edit Recurring Budget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Budget name") })
+                MintaraExpressiveSegmentedBar(
+                    options = listOf("Weekly", "Monthly", "Every X Days"),
+                    selectedIndex = periodIdx,
+                    onSelect = { periodIdx = it },
+                )
+                if (periodIdx == 2) {
+                    OutlinedTextField(
+                        value = customDaysStr,
+                        onValueChange = { customDaysStr = it.filter(Char::isDigit) },
+                        label = { Text("Repeat every X days") },
+                    )
+                }
                 OutlinedTextField(
                     value = limitStr,
                     onValueChange = { limitStr = it },
-                    label = { Text("Limit (${budget.limit.currency.code})") },
+                    label = { Text("Period Limit (${budget.limit.currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val parsed = runCatching { Money.parse(limitStr, budget.limit.currency) }.getOrNull()
-                if (name.isBlank() || parsed == null || !parsed.isPositive) error = "Valid name & limit required" else onSave(name, parsed)
-            }) { Text("Save") }
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
+                    val parsed = runCatching { Money.parse(limitStr, budget.limit.currency) }.getOrNull()
+                    val customDays = customDaysStr.toIntOrNull() ?: 14
+                    val invalidLimit = parsed == null || !parsed.isPositive
+                    val invalidCustom = periodIdx == 2 && customDays <= 0
+                    if (name.isBlank() || invalidLimit || invalidCustom) {
+                        error = "Valid name, limit & period required"
+                    } else {
+                        val (pType, rDays) = when (periodIdx) {
+                            0 -> "CUSTOM" to 7
+                            1 -> "MONTHLY" to 30
+                            else -> "CUSTOM" to customDays
+                        }
+                        onSave(name, parsed, pType, rDays)
+                    }
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -360,10 +430,10 @@ private fun EditSubscriptionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Subscription") },
+        title = { Text("Edit Recurring Bill") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name / Provider") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Bill / Provider") })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(BillingIntervalUnit.WEEKLY, BillingIntervalUnit.MONTHLY, BillingIntervalUnit.ANNUAL).forEach { u ->
                         FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
@@ -378,15 +448,18 @@ private fun EditSubscriptionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val parsed = runCatching { Money.parse(amountStr, sub.amount.currency) }.getOrNull()
-                if (name.isBlank() || parsed == null || !parsed.isPositive) {
-                    error = "Valid name & amount required"
-                } else {
-                    onSave(name, parsed, unit)
-                }
-            }) { Text("Save") }
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
+                    val parsed = runCatching { Money.parse(amountStr, sub.amount.currency) }.getOrNull()
+                    if (name.isBlank() || parsed == null || !parsed.isPositive) {
+                        error = "Valid name & amount required"
+                    } else {
+                        onSave(name, parsed, unit)
+                    }
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -3,6 +3,7 @@ package app.mintara
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,17 +33,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        ensureNetworkPermissionOnHardenedOs()
+        AndroidNotificationBridge.init(applicationContext)
+        ensureRuntimePermissions()
         val deps = AndroidMintaraDepsHolder.get(applicationContext)
         setContent {
             MintaraApp(deps = deps)
         }
     }
 
-    private fun ensureNetworkPermissionOnHardenedOs() {
-        // GrapheneOS treats INTERNET as a toggleable runtime permission (can be denied after upgrade from offline build)
+    private fun ensureRuntimePermissions() {
+        val needed = mutableListOf<String>()
+        // GrapheneOS treats INTERNET as a toggleable runtime permission
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.INTERNET), 1001)
+            needed += Manifest.permission.INTERNET
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (needed.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 1001)
         }
     }
 }

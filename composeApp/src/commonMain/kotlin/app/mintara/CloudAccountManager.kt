@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
@@ -475,6 +476,7 @@ internal fun CloudAccountAuthDialog(
                 pending2fa = AuthSessionUiMemory.pending2fa,
                 isRegister = AuthSessionUiMemory.authAction == 1,
                 isLoading = isLoading,
+                onClose = onDismiss,
                 onSignOut = {
                     AuthSessionUiMemory.clearTransientAuthDraft()
                     onAccountChange(null)
@@ -490,7 +492,6 @@ internal fun CloudAccountAuthDialog(
                 },
             )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
@@ -598,22 +599,31 @@ private fun AuthDialogConfirmButton(
     pending2fa: CloudAuthOutcome.NeedsEmail2fa?,
     isRegister: Boolean,
     isLoading: Boolean,
+    onClose: () -> Unit,
     onSignOut: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     if (connectedAccount != null) {
-        TextButton(onClick = onSignOut) { Text("Sign Out") }
+        MintaraDialogActionRow(
+            confirmLabel = "Sign Out",
+            dismissLabel = "Close",
+            onDismiss = onClose,
+            onConfirm = onSignOut,
+        )
     } else {
-        TextButton(enabled = !isLoading, onClick = onSubmit) {
-            Text(
-                when {
-                    isLoading -> "Verifying…"
-                    pending2fa != null -> "Verify 6-Digit Code"
-                    isRegister -> "Create Account"
-                    else -> "Log In"
-                },
-            )
+        val label = when {
+            isLoading -> "Verifying…"
+            pending2fa != null -> "Verify Code"
+            isRegister -> "Create"
+            else -> "Log In"
         }
+        MintaraDialogActionRow(
+            confirmLabel = label,
+            dismissLabel = "Close",
+            confirmEnabled = !isLoading,
+            onDismiss = onClose,
+            onConfirm = onSubmit,
+        )
     }
 }
 
@@ -637,7 +647,7 @@ private fun Email2faStepBody(
         modifier = Modifier.fillMaxWidth(),
     )
     errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-    TextButton(onClick = onBack) { Text("Use a different email") }
+    MintaraUniformPillButton(label = "Use Different Email", onClick = onBack)
 }
 
 private data class AuthFormState(
@@ -768,7 +778,7 @@ internal fun CloudSignInRequiredRow(
         subtitle = featureSubtitle,
         position = GroupPosition.SINGLE,
         trailing = {
-            OutlinedButton(onClick = onOpenAuthDialog) { Text("Sign In") }
+            MintaraUniformPillButton(label = "Sign In", filled = true, onClick = onOpenAuthDialog)
         },
         onClick = onOpenAuthDialog,
     )

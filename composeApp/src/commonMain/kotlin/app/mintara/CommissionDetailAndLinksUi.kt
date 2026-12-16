@@ -41,6 +41,7 @@ import app.mintara.core.money.Money
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraGroupedCardRow
@@ -70,6 +71,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -118,9 +120,23 @@ internal data class RemoteSubmissionItemDto(
     val budgetMinor: Long = 0L,
     val currencyCode: String = "USD",
     val createdAtUtc: Long = 0L,
+    val linkTitle: String = "Commission Request",
+    val desiredMaterial: String = "Custom",
     val trackingPath: String = "",
     val status: String = "REQUESTED",
     val quotedPriceMinor: Long = 0L,
+)
+
+@Serializable
+internal data class MobileOrderEmbedPayload(
+    val title: String,
+    val clientName: String,
+    val clientEmail: String = "",
+    val category: String = "Custom",
+    val budgetFormatted: String = "Open Quote",
+    val comments: String = "",
+    val linkTitle: String = "Commission Request",
+    val refId: String = "",
 )
 
 internal object CommissionCloudSyncClient {
@@ -216,14 +232,14 @@ internal object CommissionCloudSyncClient {
         workspaceId: String,
         commissionId: String,
         repository: CommissionRepository,
-    ) {
-        if (!commissionId.startsWith("web-")) return
+    ): List<RemoteWebChatMsgDto> {
+        if (!commissionId.startsWith("web-")) return emptyList()
         val http = client()
-        try {
+        return try {
             val resp = http.get("${account.apiBaseUrl}/v1/commissions/$commissionId/messages") {
                 header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
             }
-            if (!resp.status.isSuccess()) return
+            if (!resp.status.isSuccess()) return emptyList()
             val remoteMsgs = resp.body<List<RemoteWebChatMsgDto>>()
             remoteMsgs.forEach { m ->
                 val role = if (m.senderRole == "MAKER") "MAKER" else "CLIENT"
@@ -238,8 +254,9 @@ internal object CommissionCloudSyncClient {
                     )
                 }
             }
+            remoteMsgs
         } catch (_: Throwable) {
-            // Keep offline thread responsive when offline
+            emptyList()
         } finally {
             http.close()
         }
@@ -296,16 +313,31 @@ internal object CommissionCloudSyncClient {
             ),
             nowUtc = ts,
         )
-        if (sub.notes.isNotBlank()) {
-            repository.sendMessage(
-                workspaceId = workspaceId,
-                commissionId = deterministicId,
-                senderRole = "CLIENT",
-                body = sub.notes,
-                nowUtc = ts,
-                overrideMessageId = "init-${sub.submissionId}",
-            )
+        val budgetText = if (sub.budgetMinor > 0L) {
+            Money(sub.budgetMinor, curr).formatPlain()
+        } else {
+            "Open Quote"
         }
+        val embedBody = "[Order Embed]" + json.encodeToString(
+            MobileOrderEmbedPayload(
+                title = sub.requestedItem,
+                clientName = sub.customerName,
+                clientEmail = sub.customerContact,
+                category = sub.desiredMaterial.ifBlank { "Custom" },
+                budgetFormatted = budgetText,
+                comments = sub.notes,
+                linkTitle = sub.linkTitle,
+                refId = sub.submissionId.take(8).uppercase(),
+            ),
+        )
+        repository.sendMessage(
+            workspaceId = workspaceId,
+            commissionId = deterministicId,
+            senderRole = "CLIENT",
+            body = embedBody,
+            nowUtc = ts,
+            overrideMessageId = "init-${sub.submissionId}",
+        )
     }
 }
 
@@ -503,16 +535,20 @@ internal fun CreateCommissionLinkDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (!imagesUnlocked) Modifier.clickable { AuthSessionUiMemory.openProUpgrade() } else Modifier),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.alpha(if (imagesUnlocked) 1f else 0.45f),
+                        modifier = Modifier.weight(1f).alpha(if (imagesUnlocked) 1f else 0.45f),
                     ) {
                         Icon(Icons.Outlined.Image, contentDescription = null)
-                        Text("Client Reference Images", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Reference Images",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                        )
                     }
                     if (imagesUnlocked) {
                         MintaraStatusBadge(label = "Enabled", tone = StatusTone.POSITIVE)
@@ -524,10 +560,12 @@ internal fun CreateCommissionLinkDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !isCreating, onClick = { onSave(title, types) }) {
-                Text(if (isCreating) "Publishing…" else "Publish")
-            }
+            MintaraDialogActionRow(
+                confirmLabel = if (isCreating) "Publishing…" else "Publish",
+                confirmEnabled = !isCreating,
+                onDismiss = onDismiss,
+                onConfirm = { onSave(title, types) },
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

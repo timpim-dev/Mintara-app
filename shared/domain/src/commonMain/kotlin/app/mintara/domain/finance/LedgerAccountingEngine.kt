@@ -38,6 +38,9 @@ data class BudgetProgress(
     val utilizationBps: Long, // 10_000 = 100.00%
     val isAlertThresholdReached: Boolean,
     val isOverspent: Boolean,
+    val daysRemaining: Int = 30,
+    val dailyAllowance: Money = remaining,
+    val cycleIndex: Long = 0L,
 )
 
 object LedgerAccountingEngine {
@@ -169,7 +172,28 @@ object LedgerAccountingEngine {
         budget: Budget,
         transactionsInPeriod: List<LedgerTransaction>,
         rolloverCarryMinor: Long = 0L,
+        nowUtc: Long? = null,
     ): BudgetProgress {
+        val msPerDay = 86_400_000L
+        val cycleDays = budget.effectiveCycleDays
+        val cycleMs = cycleDays.toLong() * msPerDay
+        val (windowTxs, daysLeft, cycleIdx) = if (nowUtc != null && budget.anchorUtc > 0L) {
+            val anchor = budget.anchorUtc
+            val idx = if (nowUtc >= anchor) (nowUtc - anchor) / cycleMs else 0L
+            val winStart = anchor + idx * cycleMs
+            val winEnd = winStart + cycleMs - 1L
+            val remDays = (((winEnd - nowUtc).coerceAtLeast(0L) / msPerDay) + 1L).toInt().coerceIn(1, cycleDays)
+            Triple(transactionsInPeriod.filter { it.occurredAtUtc in winStart..winEnd }, remDays, idx)
+        } else {
+            val fallbackDays = if (nowUtc != null) {
+                val dayInCycle = ((nowUtc / msPerDay) % cycleDays.toLong()).toInt()
+                (cycleDays - dayInCycle).coerceAtLeast(1)
+            } else {
+                cycleDays
+            }
+            Triple(transactionsInPeriod, fallbackDays, 0L)
+        }
+
         val currency = budget.limit.currency
         val effectiveLimit = Money(
             minorUnits = (budget.limit.minorUnits + if (budget.rolloverEnabled) rolloverCarryMinor else 0L)
@@ -177,7 +201,7 @@ object LedgerAccountingEngine {
             currency = currency,
         )
         var spent = Money.zero(currency)
-        val matchingTxs = transactionsInPeriod.filter { tx ->
+        val matchingTxs = windowTxs.filter { tx ->
             tx.amount.currency == currency &&
                 !tx.isPending &&
                 (budget.categoryId == null || tx.categoryId == budget.categoryId)
@@ -198,6 +222,10 @@ object LedgerAccountingEngine {
             RoundingMode.HALF_EVEN,
         )
         val thresholdBps = budget.alertThresholdPct * 100L
+        val dailySafe = Money(
+            minorUnits = remaining.minorUnits.coerceAtLeast(0L) / daysLeft.coerceAtLeast(1),
+            currency = currency,
+        )
         return BudgetProgress(
             budget = budget,
             spent = spent,
@@ -205,6 +233,9 @@ object LedgerAccountingEngine {
             utilizationBps = utilizationBps,
             isAlertThresholdReached = utilizationBps >= thresholdBps,
             isOverspent = spent.minorUnits > effectiveLimit.minorUnits,
+            daysRemaining = daysLeft,
+            dailyAllowance = dailySafe,
+            cycleIndex = cycleIdx,
         )
     }
 }

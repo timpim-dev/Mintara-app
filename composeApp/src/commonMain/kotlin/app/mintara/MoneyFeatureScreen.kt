@@ -50,12 +50,14 @@ import app.mintara.core.time.MintaraClock
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraScallopBadge
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraWavyLinearIndicator
 import app.mintara.designsystem.components.StatusTone
 import app.mintara.designsystem.theme.MintaraSpacing
 import app.mintara.domain.finance.LedgerAccountingEngine
@@ -64,8 +66,10 @@ import app.mintara.domain.model.Budget
 import app.mintara.domain.model.Category
 import app.mintara.domain.model.FinancialAccount
 import app.mintara.domain.model.LedgerTransaction
+import app.mintara.domain.model.ScheduledIncome
 import app.mintara.domain.model.TransactionKind
 import app.mintara.domain.repository.FinanceLedgerRepository
+import app.mintara.domain.repository.NewScheduledIncomeRequest
 import app.mintara.domain.repository.NewTransactionRequest
 import app.mintara.domain.repository.SubscriptionRepository
 import app.mintara.domain.subscriptions.Subscription
@@ -75,7 +79,7 @@ private enum class MoneyTab(val label: String) {
     ACCOUNTS("Accounts"),
     TRANSACTIONS("Ledger"),
     BUDGETS("Budgets"),
-    SUBSCRIPTIONS("Bills"),
+    SUBSCRIPTIONS("Recurring"),
 }
 
 private enum class MoneyDialog {
@@ -83,6 +87,7 @@ private enum class MoneyDialog {
     TRANSACTION,
     BUDGET,
     SUBSCRIPTION,
+    SCHEDULED_INCOME,
 }
 
 @Suppress("LongMethod")
@@ -93,12 +98,14 @@ fun MoneyFeatureScreen(
     subscriptionRepository: SubscriptionRepository,
 ) {
     var selectedTab by remember { mutableStateOf(MoneyTab.ACCOUNTS) }
+    var recurringSubTab by remember { mutableStateOf(0) } // 0 = Scheduled Incomes, 1 = Recurring Bills
     var activeDialog by remember { mutableStateOf<MoneyDialog?>(null) }
     var editingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
     var deletingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
     var editingTx by remember { mutableStateOf<LedgerTransaction?>(null) }
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
     var editingSub by remember { mutableStateOf<Subscription?>(null) }
+    var editingIncome by remember { mutableStateOf<ScheduledIncome?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(
@@ -107,11 +114,20 @@ fun MoneyFeatureScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                text = "Money",
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Money",
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                )
+                MintaraTopCrownButton(
+                    isPro = AuthSessionUiMemory.cachedAccount?.isProOrSelfHosted == true,
+                    onClick = { AuthSessionUiMemory.openProUpgrade() },
+                )
+            }
         }
         item {
             MintaraExpressiveSegmentedBar(
@@ -152,26 +168,64 @@ fun MoneyFeatureScreen(
                     scope.launch { repository.deleteBudget(state.workspace.id, bId, MintaraClock.nowEpochMillis()) }
                 },
             )
-            MoneyTab.SUBSCRIPTIONS -> subscriptionsTabItems(
-                subscriptions = state.subscriptions,
-                candidates = state.subscriptionCandidates,
-                onAddSubscription = { activeDialog = MoneyDialog.SUBSCRIPTION },
-                onEditSubscription = { editingSub = it },
-                onDeleteSubscription = { subId ->
-                    scope.launch { subscriptionRepository.deleteSubscription(state.workspace.id, subId, MintaraClock.nowEpochMillis()) }
-                },
-                onScanLocalTransactions = {
-                    scope.launch { subscriptionRepository.runLocalFinderScan(state.workspace.id, MintaraClock.nowEpochMillis()) }
-                },
-                onConfirmCandidate = { candId ->
-                    scope.launch {
-                        subscriptionRepository.confirmCandidate(state.workspace.id, candId, "2027-01-15", MintaraClock.nowEpochMillis())
-                    }
-                },
-                onDismissCandidate = { candId ->
-                    scope.launch { subscriptionRepository.dismissCandidate(state.workspace.id, candId, MintaraClock.nowEpochMillis()) }
-                },
-            )
+            MoneyTab.SUBSCRIPTIONS -> {
+                item {
+                    MintaraExpressiveSegmentedBar(
+                        options = listOf("Scheduled Incomes", "Recurring Bills"),
+                        selectedIndex = recurringSubTab,
+                        onSelect = { recurringSubTab = it },
+                    )
+                }
+                if (recurringSubTab == 0) {
+                    scheduledIncomesTabItems(
+                        accounts = state.accounts,
+                        incomes = state.scheduledIncomes,
+                        onAddIncome = { activeDialog = MoneyDialog.SCHEDULED_INCOME },
+                        onEditIncome = { editingIncome = it },
+                        onCollectNow = { inc ->
+                            scope.launch {
+                                val now = MintaraClock.nowEpochMillis()
+                                repository.collectScheduledIncomeNow(state.workspace.id, inc.id, now)
+                            }
+                        },
+                        onDeleteIncome = { incId ->
+                            scope.launch {
+                                repository.deleteScheduledIncome(state.workspace.id, incId, MintaraClock.nowEpochMillis())
+                            }
+                        },
+                    )
+                } else {
+                    subscriptionsTabItems(
+                        subscriptions = state.subscriptions,
+                        candidates = state.subscriptionCandidates,
+                        onAddSubscription = { activeDialog = MoneyDialog.SUBSCRIPTION },
+                        onEditSubscription = { editingSub = it },
+                        onDeleteSubscription = { subId ->
+                            scope.launch {
+                                subscriptionRepository.deleteSubscription(state.workspace.id, subId, MintaraClock.nowEpochMillis())
+                            }
+                        },
+                        onScanLocalTransactions = {
+                            scope.launch { subscriptionRepository.runLocalFinderScan(state.workspace.id, MintaraClock.nowEpochMillis()) }
+                        },
+                        onConfirmCandidate = { candId ->
+                            scope.launch {
+                                subscriptionRepository.confirmCandidate(
+                                    state.workspace.id,
+                                    candId,
+                                    "2027-01-15",
+                                    MintaraClock.nowEpochMillis(),
+                                )
+                            }
+                        },
+                        onDismissCandidate = { candId ->
+                            scope.launch {
+                                subscriptionRepository.dismissCandidate(state.workspace.id, candId, MintaraClock.nowEpochMillis())
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -182,6 +236,34 @@ fun MoneyFeatureScreen(
         activeDialog = activeDialog,
         onDismiss = { activeDialog = null },
     )
+    editingIncome?.let { inc ->
+        ScheduledIncomeFormDialog(
+            accounts = state.accounts,
+            existing = inc,
+            onDismiss = { editingIncome = null },
+            onSave = { draft ->
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    repository.updateScheduledIncome(
+                        incomeId = inc.id,
+                        request = NewScheduledIncomeRequest(
+                            workspaceId = state.workspace.id,
+                            accountId = draft.account.id,
+                            title = draft.title,
+                            sourceName = draft.title,
+                            amount = draft.amount,
+                            recurrenceMode = draft.mode,
+                            intervalDays = draft.intervalDays,
+                            nextCreditAtUtc = inc.nextCreditAtUtc,
+                            autoDeposit = draft.autoDeposit,
+                            nowUtc = now,
+                        ),
+                    )
+                    editingIncome = null
+                }
+            },
+        )
+    }
     AccountEditDeleteDialogsHost(
         workspaceId = state.workspace.id,
         repository = repository,
@@ -356,33 +438,42 @@ private fun LazyListScope.budgetsTabItems(
     onEditBudget: (Budget) -> Unit,
     onDeleteBudget: (String) -> Unit,
 ) {
+    val nowUtc = MintaraClock.nowEpochMillis()
     if (budgets.isEmpty()) {
         item {
             MintaraEmptyState(
-                title = "No budgets configured",
-                description = "Set monthly or category spending caps with color-independent threshold alerts.",
+                title = "No recurring budgets yet",
+                description = "Create Weekly, Monthly, or Every-X-Days budgets (like groceries or dining) with wavy live limits.",
             )
         }
     } else {
         items(budgets, key = { it.id }) { budget ->
-            val progress = LedgerAccountingEngine.evaluateBudget(budget, transactions)
+            val progress = LedgerAccountingEngine.evaluateBudget(budget, transactions, nowUtc = nowUtc)
             val fraction = (progress.utilizationBps.toFloat() / 10_000f).coerceIn(0f, 1f)
             val (statusText, tone) = when {
                 progress.isOverspent -> "Overspent" to StatusTone.NEGATIVE
-                progress.isAlertThresholdReached -> "Near limit" to StatusTone.WARNING
-                else -> "On track" to StatusTone.POSITIVE
+                progress.isAlertThresholdReached -> "Near Limit" to StatusTone.WARNING
+                else -> budget.cadenceLabel to StatusTone.POSITIVE
             }
-            MintaraCard(emphasized = !progress.isOverspent) {
+            MintaraCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = budget.name,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = budget.name,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "${budget.cadenceLabel} • ${progress.dailyAllowance.formatPlain()} / day",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                     MintaraStatusBadge(label = statusText, tone = tone)
                     IconButton(onClick = { onEditBudget(budget) }) {
                         Icon(Icons.Outlined.Edit, contentDescription = "Edit budget")
@@ -392,25 +483,35 @@ private fun LazyListScope.budgetsTabItems(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = progress.spent.formatPlain(),
-                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                )
-                Text(
-                    text = "of ${budget.limit.formatPlain()} limit • Remaining: ${progress.remaining.formatPlain()}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(percent = 50)),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MintaraBentoTile(
+                        valueText = progress.spent.formatPlain(),
+                        label = "Spent of ${budget.limit.formatPlain()}",
+                        subtitle = "Left: ${progress.remaining.formatPlain()}",
+                        containerColor = if (progress.isOverspent) Color(0xFF8B3100) else Color(0xFF235205),
+                        contentColor = if (progress.isOverspent) Color(0xFFFFEDE4) else Color(0xFFD9F7A3),
+                        minHeight = 122.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MintaraScallopBadge(
+                        primaryText = "${progress.daysRemaining}d",
+                        secondaryText = "Left",
+                        size = 118.dp,
+                        lobes = 12,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraWavyLinearIndicator(progress = fraction)
             }
         }
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Create Budget",
+            label = "Create Recurring Budget",
             icon = Icons.Outlined.Add,
             onClick = onAddBudget,
         )
@@ -451,19 +552,20 @@ private fun AccountEditDeleteDialogsHost(
             onDismissRequest = onDismissDelete,
             title = { Text("Delete Account?") },
             text = {
-                Text("Remove '${acc.name}' from active accounts? Existing transactions stay safely archived in SQLite.")
+                Text("Remove '${acc.name}' from active accounts?")
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
+                MintaraDialogActionRow(
+                    confirmLabel = "Delete",
+                    onDismiss = onDismissDelete,
+                    onConfirm = {
                         scope.launch {
                             repository.deleteAccount(workspaceId, acc.id, MintaraClock.nowEpochMillis())
                             onDismissDelete()
                         }
                     },
-                ) { Text("Delete") }
+                )
             },
-            dismissButton = { TextButton(onClick = onDismissDelete) { Text("Cancel") } },
         )
     }
 }
@@ -502,8 +604,10 @@ private fun EditAccountDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(openingStr, account.currency) }
                     if (name.isBlank()) {
                         error = "Name is required"
@@ -513,12 +617,12 @@ private fun EditAccountDialog(
                         onSave(name, type, parsed.getOrThrow())
                     }
                 },
-            ) { Text("Save Changes") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun MoneyDialogsHost(
     state: WorkspaceFinanceState,
@@ -573,7 +677,7 @@ private fun MoneyDialogsHost(
         }
         MoneyDialog.BUDGET -> AddBudgetDialog(
             onDismiss = onDismiss,
-            onSave = { name, limit ->
+            onSave = { name, limit, periodType, recurrenceDays ->
                 scope.launch {
                     repository.createBudget(
                         workspaceId = state.workspace.id,
@@ -585,6 +689,34 @@ private fun MoneyDialogsHost(
                         rolloverEnabled = false,
                         alertThresholdPct = 80,
                         nowUtc = MintaraClock.nowEpochMillis(),
+                        periodType = periodType,
+                        recurrenceDays = recurrenceDays,
+                    )
+                    onDismiss()
+                }
+            },
+        )
+        MoneyDialog.SCHEDULED_INCOME -> ScheduledIncomeFormDialog(
+            accounts = state.accounts,
+            existing = null,
+            onDismiss = onDismiss,
+            onSave = { draft ->
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    val nextUtc = now + draft.startsInDays.toLong() * 86_400_000L
+                    repository.createScheduledIncome(
+                        NewScheduledIncomeRequest(
+                            workspaceId = state.workspace.id,
+                            accountId = draft.account.id,
+                            title = draft.title,
+                            sourceName = draft.title,
+                            amount = draft.amount,
+                            recurrenceMode = draft.mode,
+                            intervalDays = draft.intervalDays,
+                            nextCreditAtUtc = nextUtc,
+                            autoDeposit = draft.autoDeposit,
+                            nowUtc = now,
+                        ),
                     )
                     onDismiss()
                 }
@@ -592,7 +724,7 @@ private fun MoneyDialogsHost(
         )
         MoneyDialog.SUBSCRIPTION -> AddSubscriptionDialog(
             onDismiss = onDismiss,
-            onSave = { name, amount, unit ->
+            onSave = { name, amount, unit, intervalCount ->
                 scope.launch {
                     subscriptionRepository.createSubscription(
                         subscription = Subscription(
@@ -602,6 +734,7 @@ private fun MoneyDialogsHost(
                             providerName = name,
                             amount = amount,
                             intervalUnit = unit,
+                            intervalCount = intervalCount,
                             nextBillingDateIso = "2027-01-15",
                         ),
                         nowUtc = MintaraClock.nowEpochMillis(),
@@ -651,8 +784,10 @@ private fun AddAccountDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(openingStr, currency) }
                     if (name.isBlank()) {
                         error = "Name is required"
@@ -662,9 +797,8 @@ private fun AddAccountDialog(
                         onSave(name, type, currency, parsed.getOrThrow())
                     }
                 },
-            ) { Text("Save") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -711,8 +845,10 @@ private fun AddTransactionDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, selectedAccount.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
                         error = "Enter a valid positive amount"
@@ -720,9 +856,8 @@ private fun AddTransactionDialog(
                         onSave(selectedAccount, categories.firstOrNull()?.id, kind, parsed, payee)
                     }
                 },
-            ) { Text("Save") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -730,44 +865,67 @@ private fun AddTransactionDialog(
 @Composable
 private fun AddBudgetDialog(
     onDismiss: () -> Unit,
-    onSave: (String, Money) -> Unit,
+    onSave: (String, Money, String, Int) -> Unit,
 ) {
-    var name by remember { mutableStateOf("Monthly Spending") }
-    var currency by remember { mutableStateOf(CurrencyCode.USD) }
-    var limitStr by remember { mutableStateOf("500.00") }
+    var name by remember { mutableStateOf("Food & Groceries") }
+    var currency by remember { mutableStateOf(CurrencyCode.EUR) }
+    var limitStr by remember { mutableStateOf("120.00") }
+    var periodIdx by remember { mutableStateOf(0) } // 0 = Weekly, 1 = Monthly, 2 = Every X Days
+    var customDaysStr by remember { mutableStateOf("14") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Monthly Budget") },
+        title = { Text("New Recurring Budget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Budget name") })
+                MintaraExpressiveSegmentedBar(
+                    options = listOf("Weekly", "Monthly", "Every X Days"),
+                    selectedIndex = periodIdx,
+                    onSelect = { periodIdx = it },
+                )
+                if (periodIdx == 2) {
+                    OutlinedTextField(
+                        value = customDaysStr,
+                        onValueChange = { customDaysStr = it.filter(Char::isDigit) },
+                        label = { Text("Repeat every X days") },
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
+                    listOf(CurrencyCode.EUR, CurrencyCode.USD, CurrencyCode.GBP).forEach { c ->
                         FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
                     }
                 }
                 OutlinedTextField(
                     value = limitStr,
                     onValueChange = { limitStr = it },
-                    label = { Text("Limit (${currency.code})") },
+                    label = { Text("Period Limit (${currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Create",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(limitStr, currency) }.getOrNull()
-                    if (name.isBlank() || parsed == null || !parsed.isPositive) {
-                        error = "Enter a valid name and positive limit"
+                    val customDays = customDaysStr.toIntOrNull() ?: 14
+                    val invalidLimit = parsed == null || !parsed.isPositive
+                    val badCustom = periodIdx == 2 && customDays <= 0
+                    if (name.isBlank() || invalidLimit || badCustom) {
+                        error = "Enter a valid name, limit, and period"
                     } else {
-                        onSave(name, parsed)
+                        val (pType, rDays) = when (periodIdx) {
+                            0 -> "CUSTOM" to 7
+                            1 -> "MONTHLY" to 30
+                            else -> "CUSTOM" to customDays
+                        }
+                        onSave(name, parsed, pType, rDays)
                     }
                 },
-            ) { Text("Create") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

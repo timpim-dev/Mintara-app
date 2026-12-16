@@ -40,6 +40,7 @@ import app.mintara.core.money.DecimalAmount
 import app.mintara.core.money.Money
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraStatusBadge
@@ -277,16 +278,18 @@ internal fun AddDebtDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val principal = runCatching { Money.parse(amountStr, currency) }.getOrNull()
                     if (name.isBlank() || principal == null || !principal.isPositive) {
                         error = "Enter name and positive principal"
-                        return@TextButton
+                        return@MintaraDialogActionRow
                     }
                     if (!enableInterest) {
                         onSave(name, direction, category, principal, null)
-                        return@TextButton
+                        return@MintaraDialogActionRow
                     }
                     val rate = runCatching { DecimalAmount.parse(rateStr) }.getOrNull()
                     if (rate == null || rate.isNegative || !disclosureChecked) {
@@ -306,9 +309,8 @@ internal fun AddDebtDialog(
                         )
                     }
                 },
-            ) { Text("Save") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -344,16 +346,19 @@ internal fun EditDebtDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val principal = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
-                if (name.isBlank() || principal == null || !principal.isPositive) {
-                    error = "Enter name and positive principal"
-                } else {
-                    onSave(name, direction, principal)
-                }
-            }) { Text("Save") }
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
+                    val principal = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
+                    if (name.isBlank() || principal == null || !principal.isPositive) {
+                        error = "Enter name and positive principal"
+                    } else {
+                        onSave(name, direction, principal)
+                    }
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -432,8 +437,10 @@ internal fun RecordRepaymentDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Confirm",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
                         error = "Enter a valid positive amount"
@@ -441,8 +448,7 @@ internal fun RecordRepaymentDialog(
                         onSave(parsed)
                     }
                 },
-            ) { Text("Confirm Settlement") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

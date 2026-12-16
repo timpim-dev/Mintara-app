@@ -52,6 +52,7 @@ import app.mintara.core.money.Money
 import app.mintara.core.time.MintaraClock
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraDialogActionRow
 import app.mintara.designsystem.components.MintaraEmptyState
 import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraExpressiveSegmentedBar
@@ -599,8 +600,10 @@ private fun CommissionFormDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = if (existing != null) "Save" else "Create",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(priceStr, currency) }.getOrNull()
                     if (client.isBlank() || title.isBlank() || parsed == null) {
                         error = "Enter client, title, and valid price"
@@ -608,9 +611,8 @@ private fun CommissionFormDialog(
                         onSave(client, contact, title, type, parsed)
                     }
                 },
-            ) { Text(if (existing != null) "Save" else "Create") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -644,8 +646,10 @@ private fun RecordCommissionPaymentDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
+            MintaraDialogActionRow(
+                confirmLabel = "Save",
+                onDismiss = onDismiss,
+                onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, commission.quotedPrice.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
                         error = "Enter a valid positive amount"
@@ -653,8 +657,7 @@ private fun RecordCommissionPaymentDialog(
                         onSave(kind, parsed)
                     }
                 },
-            ) { Text("Save") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

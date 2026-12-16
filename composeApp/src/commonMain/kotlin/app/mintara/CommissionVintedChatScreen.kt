@@ -71,6 +71,7 @@ import app.mintara.domain.commissions.CommissionStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 @Composable
 internal fun CommissionVintedWorkspaceScreen(
@@ -258,13 +259,28 @@ private fun VintedConversationPane(
             contentPadding = PaddingValues(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (messages.isEmpty()) {
-                item {
-                    VintedStarterTemplatesCard(onPickTemplate = { draft = it.take(maxChars) })
+            val hasEmbedMsg = messages.any { it.body.startsWith("[Order Embed]") }
+            if (!hasEmbedMsg) {
+                item(key = "synthetic_embed") {
+                    VintedOrderEmbedCard(
+                        payload = MobileOrderEmbedPayload(
+                            title = commission.title,
+                            clientName = commission.clientName,
+                            clientEmail = commission.clientContact.orEmpty(),
+                            category = commission.type.label,
+                            budgetFormatted = commission.effectivePrice.formatPlain(),
+                            comments = commission.description.orEmpty(),
+                            refId = commission.id.removePrefix("web-").take(8).uppercase(),
+                        ),
+                    )
                 }
-            } else {
-                items(messages, key = { it.id }) { msg ->
-                    VintedMessageBubble(msg = msg, clientName = commission.clientName)
+            }
+            items(messages, key = { it.id }) { msg ->
+                VintedMessageBubble(msg = msg, clientName = commission.clientName)
+            }
+            if (messages.count { !it.body.startsWith("[Order Embed]") } == 0) {
+                item(key = "quick_replies") {
+                    VintedStarterTemplatesCard(onPickTemplate = { draft = it.take(maxChars) })
                 }
             }
         }
@@ -405,8 +421,96 @@ private fun VintedStarterTemplatesCard(onPickTemplate: (String) -> Unit) {
     }
 }
 
+private val EmbedJson = Json { ignoreUnknownKeys = true }
+
+@Composable
+private fun VintedOrderEmbedCard(payload: MobileOrderEmbedPayload) {
+    MintaraCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(percent = 50),
+                color = Color(0xFF5D1384),
+                contentColor = Color(0xFFF7D8FF),
+            ) {
+                Text(
+                    text = "COMMISSION REQUEST",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    maxLines = 1,
+                )
+            }
+            MintaraStatusBadge(label = payload.category.ifBlank { "Custom" }, tone = StatusTone.POSITIVE)
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = payload.title,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+        )
+        Text(
+            text = buildString {
+                append(payload.clientName)
+                if (payload.clientEmail.isNotBlank()) append(" • ${payload.clientEmail}")
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MintaraBentoTile(
+                valueText = payload.budgetFormatted,
+                label = "Budget",
+                containerColor = Color(0xFF235205),
+                contentColor = Color(0xFFD9F7A3),
+                minHeight = 92.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MintaraBentoTile(
+                valueText = "#${payload.refId.ifBlank { "ORDER" }}",
+                label = "Ref ID",
+                containerColor = Color(0xFF064C8C),
+                contentColor = Color(0xFFEAF4FF),
+                minHeight = 92.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "CLIENT BRIEF & COMMENTS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = payload.comments.ifBlank { "No additional comments provided." },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun VintedMessageBubble(msg: CommissionMessage, clientName: String) {
+    if (msg.body.startsWith("[Order Embed]")) {
+        val rawJson = msg.body.removePrefix("[Order Embed]")
+        val parsed = remember(rawJson) {
+            runCatching { EmbedJson.decodeFromString<MobileOrderEmbedPayload>(rawJson) }.getOrNull()
+        }
+        if (parsed != null) {
+            VintedOrderEmbedCard(payload = parsed)
+            return
+        }
+    }
     if (msg.body.startsWith("[Order Update]")) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Surface(

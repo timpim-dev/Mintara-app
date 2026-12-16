@@ -47,8 +47,10 @@ import androidx.compose.ui.unit.sp
 import app.mintara.designsystem.components.GroupPosition
 import app.mintara.designsystem.components.MintaraBentoTile
 import app.mintara.designsystem.components.MintaraCard
+import app.mintara.designsystem.components.MintaraExpressiveCtaButton
 import app.mintara.designsystem.components.MintaraGroupedCardRow
 import app.mintara.designsystem.components.MintaraStatusBadge
+import app.mintara.designsystem.components.MintaraUniformPillButton
 import app.mintara.designsystem.components.StatusTone
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -261,51 +263,48 @@ private fun UpdateCheckerCard(
         Spacer(modifier = Modifier.height(10.dp))
         when (state) {
             UpdateCheckState.Idle -> {
-                Button(onClick = onCheck, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null)
-                    Text("  Check for Updates")
-                }
+                MintaraExpressiveCtaButton(
+                    label = "Check for Updates",
+                    icon = Icons.Outlined.Refresh,
+                    onClick = onCheck,
+                )
             }
             UpdateCheckState.Checking -> {
                 MintaraStatusBadge(label = "Checking GitHub Releases…", tone = StatusTone.NEUTRAL)
             }
             is UpdateCheckState.UpToDate -> {
                 MintaraStatusBadge(label = "Up to date (${state.latestTag})", tone = StatusTone.POSITIVE)
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(onClick = onCheck, modifier = Modifier.fillMaxWidth()) {
-                    Text("Check Again")
-                }
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraUniformPillButton(
+                    label = "Check Again",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onCheck,
+                )
             }
             is UpdateCheckState.UpdateAvailable -> {
                 MintaraStatusBadge(
-                    label = "Update available: ${state.latestTag}" + if (state.isBeta) " (Beta)" else "",
+                    label = "Update: ${state.latestTag}",
                     tone = StatusTone.WARNING,
                 )
-                if (state.notesPreview.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = state.notesPreview,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Spacer(modifier = Modifier.height(10.dp))
-                Button(
+                MintaraExpressiveCtaButton(
+                    label = if (state.apkUrl != null) "Download APK (${state.latestTag})" else "View Release",
+                    icon = Icons.Outlined.Download,
                     onClick = { onOpenUrl(state.apkUrl ?: state.releaseUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.Download, contentDescription = null)
-                    Text(if (state.apkUrl != null) "  Download APK (${state.latestTag})" else "  View Release")
-                }
+                )
             }
             is UpdateCheckState.Error -> {
                 Text(
-                    text = "Unable to check updates: ${state.message}",
+                    text = state.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(onClick = onCheck, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraUniformPillButton(
+                    label = "Retry",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onCheck,
+                )
             }
         }
     }

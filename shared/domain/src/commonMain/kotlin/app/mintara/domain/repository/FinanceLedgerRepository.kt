@@ -8,9 +8,24 @@ import app.mintara.domain.model.Budget
 import app.mintara.domain.model.Category
 import app.mintara.domain.model.CategoryKind
 import app.mintara.domain.model.FinancialAccount
+import app.mintara.domain.model.IncomeRecurrenceMode
 import app.mintara.domain.model.LedgerTransaction
+import app.mintara.domain.model.ScheduledIncome
 import app.mintara.domain.model.TransactionKind
 import kotlinx.coroutines.flow.Flow
+
+data class NewScheduledIncomeRequest(
+    val workspaceId: String,
+    val accountId: String,
+    val title: String,
+    val sourceName: String,
+    val amount: Money,
+    val recurrenceMode: IncomeRecurrenceMode,
+    val intervalDays: Int,
+    val nextCreditAtUtc: Long,
+    val autoDeposit: Boolean = true,
+    val nowUtc: Long,
+)
 
 data class NewTransactionRequest(
     val workspaceId: String,
@@ -25,11 +40,13 @@ data class NewTransactionRequest(
     val nowUtc: Long,
 )
 
+@Suppress("TooManyFunctions")
 interface FinanceLedgerRepository {
     fun observeAccounts(workspaceId: String): Flow<List<FinancialAccount>>
     fun observeCategories(workspaceId: String): Flow<List<Category>>
     fun observeTransactions(workspaceId: String): Flow<List<LedgerTransaction>>
     fun observeBudgets(workspaceId: String): Flow<List<Budget>>
+    fun observeScheduledIncomes(workspaceId: String): Flow<List<ScheduledIncome>>
 
     suspend fun createAccount(
         workspaceId: String,
@@ -94,6 +111,7 @@ interface FinanceLedgerRepository {
         nowUtc: Long,
     )
 
+    @Suppress("LongParameterList")
     suspend fun createBudget(
         workspaceId: String,
         name: String,
@@ -104,6 +122,8 @@ interface FinanceLedgerRepository {
         rolloverEnabled: Boolean,
         alertThresholdPct: Int,
         nowUtc: Long,
+        periodType: String = "MONTHLY",
+        recurrenceDays: Int = 30,
     ): Budget
 
     suspend fun updateBudget(
@@ -112,9 +132,19 @@ interface FinanceLedgerRepository {
         name: String,
         limit: Money,
         nowUtc: Long,
+        periodType: String = "MONTHLY",
+        recurrenceDays: Int = 30,
     )
 
     suspend fun deleteBudget(workspaceId: String, budgetId: String, nowUtc: Long)
+
+    suspend fun createScheduledIncome(request: NewScheduledIncomeRequest): ScheduledIncome
+
+    suspend fun updateScheduledIncome(incomeId: String, request: NewScheduledIncomeRequest)
+
+    suspend fun collectScheduledIncomeNow(workspaceId: String, incomeId: String, nowUtc: Long): LedgerTransaction?
+
+    suspend fun deleteScheduledIncome(workspaceId: String, incomeId: String, nowUtc: Long)
 
     suspend fun commitCsvImport(
         workspaceId: String,
