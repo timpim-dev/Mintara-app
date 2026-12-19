@@ -669,13 +669,13 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     get("/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     get("/api/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     post("/public/r/{token}/submit") {
-        if (!publicRateLimiter.allow("submit:${call.request.origin.remoteHost}")) {
+        if (!publicRateLimiter.allow("submit:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handlePublicSubmission(call, store, config, mailer)
     }
     post("/api/public/r/{token}/submit") {
-        if (!publicRateLimiter.allow("submit:${call.request.origin.remoteHost}")) {
+        if (!publicRateLimiter.allow("submit:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handlePublicSubmission(call, store, config, mailer)
@@ -760,7 +760,7 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
     publicRateLimiter: RequestRateLimiter,
 ) {
     post("/public/r/{token}/upload") {
-        if (!publicRateLimiter.allow("upload:${call.request.origin.remoteHost}")) {
+        if (!publicRateLimiter.allow("upload:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         val token = call.parameters["token"].orEmpty()

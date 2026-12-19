@@ -27,19 +27,19 @@ internal fun Route.registerAuthRoutes(
     rateLimiter: RequestRateLimiter,
 ) {
     post("/api/v1/auth/register") {
-        if (!rateLimiter.allow("register:${call.request.origin.remoteHost}")) {
+        if (!rateLimiter.allow("register:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handleRegister(call, store, config, twoFactor)
     }
     post("/api/v1/auth/login") {
-        if (!rateLimiter.allow("login:${call.request.origin.remoteHost}")) {
+        if (!rateLimiter.allow("login:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handleLogin(call, store, config, twoFactor)
     }
     post("/api/v1/auth/verify-2fa") {
-        if (!rateLimiter.allow("verify-2fa:${call.request.origin.remoteHost}")) {
+        if (!rateLimiter.allow("verify-2fa:${call.request.local.remoteHost}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         val req = call.receive<VerifyEmail2faRequest>()
