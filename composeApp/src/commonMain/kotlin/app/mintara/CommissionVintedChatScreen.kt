@@ -360,12 +360,13 @@ private fun VintedPinnedOrderCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val str = LocalStrings.current
                     Text(
                         text = commission.effectivePrice.formatPlain(),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Text(
-                        text = "Due ${balance.remainingBalance.formatPlain()}",
+                        text = "${str.dueLabel} ${balance.remainingBalance.formatPlain()}",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -377,21 +378,22 @@ private fun VintedPinnedOrderCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val str = LocalStrings.current
                 if (commission.status in awaiting) {
                     MintaraUniformPillButton(
-                        label = "Accept",
+                        label = str.acceptOffer,
                         filled = true,
                         modifier = Modifier.weight(1f),
                         onClick = onApprove,
                     )
                 }
                 MintaraUniformPillButton(
-                    label = "Payment",
+                    label = str.paymentLabel,
                     modifier = Modifier.weight(1f),
                     onClick = onRecordPayment,
                 )
                 MintaraUniformPillButton(
-                    label = "Status",
+                    label = str.changeStatus,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenStatusTab,
                 )
@@ -577,11 +579,12 @@ private fun VintedComposerBar(
     onAttachImage: () -> Unit,
     onSend: () -> Unit,
 ) {
+    val str = LocalStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showRoleSwitch) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MintaraUniformPillButton(
-                    label = "Send as You",
+                    label = str.sendAsYou,
                     filled = senderRole == "MAKER",
                     modifier = Modifier.weight(1f),
                     onClick = { onSenderChange("MAKER") },
@@ -595,6 +598,16 @@ private fun VintedComposerBar(
             }
         }
         if (draft.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "${draft.length}/$maxChars ${str.charsPerMsg}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             MintaraWavyLinearIndicator(
                 progress = draft.length.toFloat() / maxChars.coerceAtLeast(1).toFloat(),
                 strokeWidth = 4.dp,
@@ -625,7 +638,7 @@ private fun VintedComposerBar(
             OutlinedTextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                placeholder = { Text("Message…") },
+                placeholder = { Text(str.messagePlaceholder) },
                 shape = RoundedCornerShape(26.dp),
                 modifier = Modifier.weight(1f),
             )

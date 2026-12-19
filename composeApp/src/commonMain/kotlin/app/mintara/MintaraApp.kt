@@ -658,7 +658,7 @@ private fun DashboardScreen(
                 MintaraBentoTile(
                     valueText = primarySummary?.let { mask(it.totalExpenses.formatPlain()) } ?: mask("0.00"),
                     label = str.totalSpent,
-                    subtitle = "Transfers excluded",
+                    subtitle = str.transfersExcluded,
                     containerColor = Color(0xFFEAE7DC),
                     contentColor = Color(0xFF1A1C16),
                     minHeight = 148.dp,
@@ -690,7 +690,7 @@ private fun DashboardScreen(
         item {
             val str = LocalStrings.current
             MintaraExpressiveCtaButton(
-                label = if (state.accounts.isEmpty()) "Add First Local Account" else str.openLedgerCta,
+                label = if (state.accounts.isEmpty()) str.addFirstAccountCta else str.openLedgerCta,
                 icon = Icons.Outlined.Add,
                 onClick = { onNavigate(MintaraDestination.MONEY) },
             )
@@ -713,7 +713,7 @@ private fun DashboardQuickBentoRow(
         MintaraBentoTile(
             valueText = budgetsCount.toString(),
             label = str.budgets,
-            subtitle = "$subscriptionsCount recurring",
+            subtitle = "$subscriptionsCount ${str.recurringSuffix}",
             containerColor = Color(0xFF064C8C),
             contentColor = Color(0xFFEAF4FF),
             minHeight = 140.dp,
@@ -723,7 +723,7 @@ private fun DashboardQuickBentoRow(
         MintaraBentoTile(
             valueText = str.navWork,
             label = str.commissions,
-            subtitle = if (isSignedIn) "Links, chat & status" else "Local commissions",
+            subtitle = if (isSignedIn) str.linksChatStatus else str.localCommissions,
             containerColor = Color(0xFF8B3100),
             contentColor = Color(0xFFFFEDE4),
             minHeight = 140.dp,
@@ -787,11 +787,7 @@ private fun DashboardActivityPulseCard(
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = if (weekTotal == 0) {
-                        "Last 7 days • 0 entries (tap to expand)"
-                    } else {
-                        "Last 7 days • $weekTotal recorded entry(s) (tap to expand)"
-                    },
+                    text = "${LocalStrings.current.last7DaysLabel} • $weekTotal",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -864,8 +860,9 @@ private fun DashboardHeroBalanceCard(
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            val str = LocalStrings.current
             MintaraStatusBadge(
-                label = if (accountCount == 0) "Local-only • Offline Ready" else "$accountCount active account(s)",
+                label = if (accountCount == 0) "Local • Offline" else "$accountCount ${str.activeAccounts}",
                 tone = StatusTone.POSITIVE,
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -1044,11 +1041,11 @@ private fun SettingsShellScreen(
         item {
             MintaraCard {
                 Text(
-                    text = "Home ambient shapes",
+                    text = str.ambientShapesTitle,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    text = "Discreet slowly rotating shapes blended close to your Home background color",
+                    text = str.ambientShapesSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1065,14 +1062,14 @@ private fun SettingsShellScreen(
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.VisibilityOff,
                     title = str.privacyMode,
-                    subtitle = "Hide financial values across the dashboard",
+                    subtitle = str.privacySubtitle,
                     position = GroupPosition.TOP,
                     trailing = { Switch(checked = appearance.privacyMode, onCheckedChange = { appearance.onTogglePrivacy() }) },
                 )
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.Palette,
                     title = str.dynamicColor,
-                    subtitle = "Follow system wallpaper colors where supported",
+                    subtitle = str.dynamicColorSubtitle,
                     position = GroupPosition.MIDDLE,
                     trailing = {
                         Switch(
@@ -1084,7 +1081,7 @@ private fun SettingsShellScreen(
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.Animation,
                     title = str.reducedMotion,
-                    subtitle = "Pause scalloped rotation and spring animations",
+                    subtitle = str.reducedMotionSubtitle,
                     position = GroupPosition.BOTTOM,
                     trailing = {
                         Switch(

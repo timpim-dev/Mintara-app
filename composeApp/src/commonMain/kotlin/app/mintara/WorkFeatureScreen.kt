@@ -370,7 +370,7 @@ private fun LazyListScope.commissionsTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "New Commission",
+            label = LocalStrings.current.newCommissionCta,
             icon = Icons.Outlined.Add,
             onClick = onAddCommission,
         )

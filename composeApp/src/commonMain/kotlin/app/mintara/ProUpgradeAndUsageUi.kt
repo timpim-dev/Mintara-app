@@ -192,8 +192,9 @@ internal fun MintaraProAndUsageScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
+                        val str = LocalStrings.current
                         Text(
-                            text = if (selectedTab == 0) "Mintara Pro" else "Usage",
+                            text = if (selectedTab == 0) "Mintara Pro" else str.visualUsageLabel,
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                     }
@@ -203,8 +204,9 @@ internal fun MintaraProAndUsageScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
+                val str = LocalStrings.current
                 MintaraExpressiveSegmentedBar(
-                    options = listOf("Pro & Plans", "Visual Usage"),
+                    options = listOf(str.proLabel, str.visualUsageLabel),
                     selectedIndex = selectedTab,
                     onSelect = { selectedTab = it },
                 )
@@ -327,6 +329,7 @@ private fun VisualWavyUsageTabBody(
     val commProgress = (totalCommissionsCount.toFloat() / limits.maxCommissionsPerLink.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val msgCapProgress = (limits.maxMessageChars.toFloat() / 500f).coerceIn(0f, 1f)
 
+    val str = LocalStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -353,7 +356,7 @@ private fun VisualWavyUsageTabBody(
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Text(
-                        text = "Request Links",
+                        text = str.tabRequestLinks,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -362,7 +365,7 @@ private fun VisualWavyUsageTabBody(
                 }
                 MintaraScallopBadge(
                     primaryText = "$totalCommissionsCount",
-                    secondaryText = "Orders",
+                    secondaryText = str.ordersLabel,
                     size = 132.dp,
                     lobes = 12,
                 )
@@ -370,22 +373,22 @@ private fun VisualWavyUsageTabBody(
         }
         item {
             WavyMetricRowCard(
-                title = "Orders / Link",
+                title = str.ordersPerLink,
                 valueText = "$totalCommissionsCount / ${limits.maxCommissionsPerLink}",
                 progress = commProgress,
             )
         }
         item {
             WavyMetricRowCard(
-                title = "Chat Limit",
-                valueText = "${limits.maxMessageChars} chars",
+                title = str.perMessageLimit,
+                valueText = "${limits.maxMessageChars} ${str.charsPerMsg}",
                 progress = msgCapProgress,
             )
         }
         if (connectedAccount?.isProOrSelfHosted != true) {
             item {
                 MintaraExpressiveCtaButton(
-                    label = "View Pro Upgrade",
+                    label = str.viewProUpgrade,
                     onClick = onSwitchToUpgrade,
                 )
             }

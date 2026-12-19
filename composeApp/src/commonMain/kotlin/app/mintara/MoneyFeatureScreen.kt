@@ -352,7 +352,7 @@ private fun LazyListScope.accountsTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Add Local Account",
+            label = LocalStrings.current.addAccountCta,
             icon = Icons.Outlined.Add,
             onClick = onAddAccount,
         )
@@ -428,7 +428,7 @@ private fun LazyListScope.transactionsTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Record Transaction",
+            label = LocalStrings.current.recordTxCta,
             icon = Icons.Outlined.Add,
             enabled = accounts.isNotEmpty(),
             onClick = onAddTransaction,
@@ -516,7 +516,7 @@ private fun LazyListScope.budgetsTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Create Recurring Budget",
+            label = LocalStrings.current.createBudgetCta,
             icon = Icons.Outlined.Add,
             onClick = onAddBudget,
         )
@@ -823,7 +823,7 @@ private fun AddTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record Transaction") },
+        title = { Text(LocalStrings.current.recordTxCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
