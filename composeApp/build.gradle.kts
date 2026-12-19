@@ -86,8 +86,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Uses local debug keystore when no release keystore is configured so optimized APKs can be tested locally.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production signing must be configured by the release pipeline (for example Play App Signing).
+            // Deliberately do not fall back to the debug keystore.
         }
     }
 

@@ -26,7 +26,12 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class CapabilitiesResponse(
@@ -72,21 +77,48 @@ data class SubmissionReceiptResponse(
 
 internal object StoreDiskCodec {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private const val ENCRYPTED_PREFIX = "mintara-state-v1"
+    private const val GCM_TAG_BITS = 128
 
-    fun load(file: File?): PersistedStoreSnapshot? {
-        if (file == null || !file.isFile) return null
-        return runCatching { json.decodeFromString<PersistedStoreSnapshot>(file.readText(Charsets.UTF_8)) }.getOrNull()
+    private fun key(env: Map<String, String> = System.getenv()): SecretKeySpec {
+        val configured = env["MINTARA_STATE_ENCRYPTION_KEY"]?.trim().orEmpty()
+        require(configured.length >= 32) {
+            "MINTARA_STATE_ENCRYPTION_KEY must be at least 32 characters when state persistence is enabled"
+        }
+        return SecretKeySpec(
+            MessageDigest.getInstance("SHA-256").digest(configured.toByteArray(Charsets.UTF_8)),
+            "AES",
+        )
     }
 
-    fun save(file: File?, lock: Any, snapshot: PersistedStoreSnapshot) {
+    fun load(file: File?, env: Map<String, String> = System.getenv()): PersistedStoreSnapshot? {
+        if (file == null || !file.isFile) return null
+        val parts = file.readText(Charsets.UTF_8).split(':', limit = 3)
+        require(parts.size == 3 && parts[0] == ENCRYPTED_PREFIX) { "Encrypted state file required" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            key(env),
+            GCMParameterSpec(GCM_TAG_BITS, Base64.getDecoder().decode(parts[1])),
+        )
+        return json.decodeFromString(
+            cipher.doFinal(Base64.getDecoder().decode(parts[2])).toString(Charsets.UTF_8),
+        )
+    }
+
+    fun save(file: File?, lock: Any, snapshot: PersistedStoreSnapshot, env: Map<String, String> = System.getenv()) {
         if (file == null) return
         synchronized(lock) {
-            runCatching {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key(env))
+            val iv = Base64.getEncoder().encodeToString(cipher.iv)
+            val ciphertext = Base64.getEncoder().encodeToString(
+                cipher.doFinal(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)),
+            )
+            tmp.writeText("$ENCRYPTED_PREFIX:$iv:$ciphertext", Charsets.UTF_8)
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
@@ -102,6 +134,23 @@ internal object StoreDiskCodec {
     }
 }
 
+internal class RequestRateLimiter(
+    private val limit: Int,
+    private val windowMs: Long,
+) {
+    private val hits = ConcurrentHashMap<String, MutableList<Long>>()
+
+    fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val timestamps = hits.computeIfAbsent(key) { mutableListOf() }
+        synchronized(timestamps) {
+            timestamps.removeIf { it <= now - windowMs }
+            if (timestamps.size >= limit) return false
+            timestamps += now
+            return true
+        }
+    }
+}
+
 class TenantIsolatedStore(
     private val persistenceFile: File? = null,
 ) {
@@ -112,8 +161,10 @@ class TenantIsolatedStore(
         private set
     val revokedAdminNonces: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    // Maps bearer token -> tenantId (persisted across restarts when persistenceFile is configured)
+    // Maps bearer token -> tenantId|expiryEpochMs. Raw tokens are still accepted in memory,
+    // but persisted sessions expire and are removed after the configured lifetime.
     private val validTokens = ConcurrentHashMap<String, String>()
+    private val sessionTtlMs = 24L * 60L * 60L * 1000L
     internal val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
     private val tenantIdByEmail = ConcurrentHashMap<String, String>()
     private val seenSyncOps = ConcurrentHashMap<String, Boolean>()
@@ -134,7 +185,15 @@ class TenantIsolatedStore(
                 accountsByTenant[stored.tenantId] = stored
                 tenantIdByEmail[stored.email] = stored.tenantId
             }
-            validTokens.putAll(snap.validTokens.filterValues { accountsByTenant.containsKey(it) })
+            val now = System.currentTimeMillis()
+            snap.validTokens.forEach { (token, encoded) ->
+                val parts = encoded.split('|', limit = 2)
+                val tenantId = parts.firstOrNull()
+                val expiry = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (tenantId != null && accountsByTenant.containsKey(tenantId) && expiry > now) {
+                    validTokens[token] = "$tenantId|$expiry"
+                }
+            }
             snap.publicLinks.forEach { link ->
                 publicLinksById[link.id] = link
                 publicLinksByHash[link.tokenHash] = link
@@ -175,7 +234,7 @@ class TenantIsolatedStore(
     }
 
     fun registerToken(token: String, tenantId: String) {
-        validTokens[token] = tenantId
+        validTokens[sha256Hex(token)] = "$tenantId|${System.currentTimeMillis() + sessionTtlMs}"
         accountsByTenant.computeIfAbsent(tenantId) {
             val now = System.currentTimeMillis()
             StoredAccount(
@@ -227,7 +286,7 @@ class TenantIsolatedStore(
         if (markEmailVerified) account.emailVerified = true
         account.lastActiveUtc = System.currentTimeMillis()
         val token = BackendIdGenerator.randomHexToken(32)
-        validTokens[token] = tenantId
+        validTokens[sha256Hex(token)] = "$tenantId|${System.currentTimeMillis() + sessionTtlMs}"
         persistState()
         return AuthSessionResponse(
             accessToken = token,
@@ -275,6 +334,42 @@ class TenantIsolatedStore(
             emailVerified = acc.emailVerified,
             alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
         )
+    }
+
+    fun exportTenantData(tenantId: String): String? {
+        if (!accountsByTenant.containsKey(tenantId)) return null
+        val snapshot = PersistedStoreSnapshot(
+            accounts = accountsByTenant.values.filter { it.tenantId == tenantId }.map(PersistedAccountRecord::fromStored),
+            validTokens = emptyMap(),
+            publicLinks = publicLinksById.values.filter { it.tenantId == tenantId },
+            webSubmissions = webSubmissionsByTenant[tenantId].orEmpty(),
+            webChatMessages = webChatBySubmission.values.flatten().filter { message ->
+                webSubmissionsByTenant[tenantId].orEmpty().any { it.submissionId == message.submissionId }
+            },
+        )
+        return Json { encodeDefaults = true }.encodeToString(snapshot)
+    }
+
+    fun deleteTenant(tenantId: String): Boolean {
+        if (accountsByTenant.remove(tenantId) == null) return false
+        val tenantWebSubmissions = webSubmissionsByTenant[tenantId].orEmpty()
+        val submissionIds = tenantWebSubmissions.map { it.submissionId }.toSet()
+        tenantIdByEmail.entries.removeIf { it.value == tenantId }
+        validTokens.entries.removeIf { it.value.substringBefore('|') == tenantId }
+        publicLinksById.entries.removeIf { it.value.tenantId == tenantId }
+        publicLinksByHash.entries.removeIf { it.value.tenantId == tenantId }
+        submissionsByTenant.remove(tenantId)
+        tenantWebSubmissions.forEach { submission ->
+            if (submission.trackingTokenHash.isNotBlank()) {
+                webSubmissionsByTrackHash.remove(submission.trackingTokenHash)
+            }
+        }
+        webSubmissionsByTenant.remove(tenantId)
+        submissionIds.forEach(webChatBySubmission::remove)
+        tenantSyncData.remove(tenantId)
+        seenSyncOps.keys.removeIf { it.startsWith("$tenantId:") }
+        persistState()
+        return true
     }
 
     fun adminUpdateAccount(tenantId: String, req: AdminUpdateAccountRequest): AccountSummaryView? {
@@ -360,7 +455,7 @@ class TenantIsolatedStore(
     }
 
     fun revokeToken(token: String) {
-        if (validTokens.remove(token) != null) {
+        if (validTokens.remove(sha256Hex(token)) != null) {
             persistState()
         }
     }
@@ -368,7 +463,16 @@ class TenantIsolatedStore(
     fun resolveTenant(authHeader: String?): String? {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) return null
         val token = authHeader.removePrefix("Bearer ").trim()
-        val tenantId = validTokens[token] ?: return null
+        val tokenHash = sha256Hex(token)
+        val encoded = validTokens[tokenHash] ?: return null
+        val parts = encoded.split('|', limit = 2)
+        val tenantId = parts.firstOrNull() ?: return null
+        val expiry = parts.getOrNull(1)?.toLongOrNull() ?: return null
+        if (expiry <= System.currentTimeMillis()) {
+            validTokens.remove(tokenHash, encoded)
+            persistState()
+            return null
+        }
         if (accountsByTenant[tenantId]?.suspended == true) return null
         return tenantId
     }
@@ -459,6 +563,8 @@ fun Application.configureMintaraBackend(
 
     val webhookVerifier = config.webhookSigningSecret?.let { WebhookSignatureVerifier(it) }
     val twoFactorManager = EmailTwoFactorManager(emailOtpSender)
+    val authRateLimiter = RequestRateLimiter(limit = 10, windowMs = 60_000L)
+    val publicRateLimiter = RequestRateLimiter(limit = 30, windowMs = 60_000L)
     val activeDbName = config.databaseProvider?.kind?.envName ?: "postgres"
 
     routing {
@@ -500,7 +606,8 @@ fun Application.configureMintaraBackend(
             )
             call.respond(
                 CapabilitiesResponse(
-                    supportsPayments = config.stripeConfigured || config.revolutConfigured,
+                    // Pro billing is intentionally disabled until the payment lifecycle is complete.
+                    supportsPayments = false,
                     supportsMessaging = config.messagingConfiguredChannels.isNotEmpty(),
                     databaseProvider = activeDbName,
                     officialIdentity = config.officialIdentity,
@@ -508,12 +615,12 @@ fun Application.configureMintaraBackend(
                 ),
             )
         }
-        registerAuthRoutes(store, config, twoFactorManager)
+        registerAuthRoutes(store, config, twoFactorManager, authRateLimiter)
         registerFeatureQuotaRoutes(store)
         registerCommissionTrackingRoutes(store)
         registerAdminDashboardRoutes(store, config, twoFactorManager)
         registerSyncRoutes(store)
-        registerPublicLinkRoutes(store, config, transactionalMailer)
+        registerPublicLinkRoutes(store, config, transactionalMailer, publicRateLimiter)
         registerWebhookRoutes(webhookVerifier)
     }
 }
@@ -539,6 +646,7 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
     mailer: TransactionalEmailSender?,
+    publicRateLimiter: RequestRateLimiter,
 ) {
     post("/api/v1/public-links") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -560,9 +668,19 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     }
     get("/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     get("/api/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
-    post("/public/r/{token}/submit") { handlePublicSubmission(call, store, config, mailer) }
-    post("/api/public/r/{token}/submit") { handlePublicSubmission(call, store, config, mailer) }
-    registerPublicUploadRoute(store, config)
+    post("/public/r/{token}/submit") {
+        if (!publicRateLimiter.allow("submit:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
+        handlePublicSubmission(call, store, config, mailer)
+    }
+    post("/api/public/r/{token}/submit") {
+        if (!publicRateLimiter.allow("submit:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
+        handlePublicSubmission(call, store, config, mailer)
+    }
+    registerPublicUploadRoute(store, config, publicRateLimiter)
 }
 
 private suspend fun respondPublicLinkViewOrHtml(call: ApplicationCall, store: TenantIsolatedStore) {
@@ -596,7 +714,13 @@ private suspend fun handlePublicSubmission(
     val link = store.getActivePublicLink(token, System.currentTimeMillis())
         ?: return call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
     val req = call.receive<CustomerSubmissionRequest>()
-    if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank()) {
+    if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank() ||
+        req.customerName.length > 120 || req.customerContact.length > 320 ||
+        req.requestedItem.length > 240 || req.desiredMaterial.length > 80 ||
+        req.desiredColor.length > 80 || (req.notes?.length ?: 0) > 4000 ||
+        req.quantity !in 1..100 || req.budgetMinor !in 0..100_000_000_00L ||
+        req.currencyCode.length !in 3..4
+    ) {
         return call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Privacy acceptance and item details required"))
     }
     if (!isValidEmailContact(req.customerContact)) {
@@ -633,8 +757,12 @@ private suspend fun handlePublicSubmission(
 private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
     store: TenantIsolatedStore,
     config: BackendConfig,
+    publicRateLimiter: RequestRateLimiter,
 ) {
     post("/public/r/{token}/upload") {
+        if (!publicRateLimiter.allow("upload:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         val token = call.parameters["token"].orEmpty()
         val link = store.getActivePublicLink(token, System.currentTimeMillis())
             ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
@@ -651,6 +779,12 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
         when (val result = UploadSecurityValidator.validate(filename, bytes, maxUploadBytes)) {
             is UploadValidationResult.Rejected -> call.respond(HttpStatusCode.BadRequest, mapOf("error" to result.reason))
             is UploadValidationResult.Accepted -> {
+                if (result.scanStatus != MalwareScanStatus.CLEAN) {
+                    return@post call.respond(
+                        HttpStatusCode.ServiceUnavailable,
+                        mapOf("error" to "Uploads are temporarily unavailable because malware scanning is not configured."),
+                    )
+                }
                 val isImage = result.verifiedFormat == AllowedUploadFormat.PNG ||
                     result.verifiedFormat == AllowedUploadFormat.JPEG
                 if (isImage && !limits.commissionImagesEnabled) {

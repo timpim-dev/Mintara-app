@@ -11,6 +11,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -23,14 +24,24 @@ internal fun Route.registerAuthRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
+    rateLimiter: RequestRateLimiter,
 ) {
     post("/api/v1/auth/register") {
+        if (!rateLimiter.allow("register:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         handleRegister(call, store, config, twoFactor)
     }
     post("/api/v1/auth/login") {
+        if (!rateLimiter.allow("login:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         handleLogin(call, store, config, twoFactor)
     }
     post("/api/v1/auth/verify-2fa") {
+        if (!rateLimiter.allow("verify-2fa:${call.request.origin.remoteHost}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         val req = call.receive<VerifyEmail2faRequest>()
         when (val result = twoFactor.verifyChallenge(TwoFactorScope.ACCOUNT_AUTH, req.challengeId, req.code)) {
             is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
@@ -47,6 +58,22 @@ internal fun Route.registerAuthRoutes(
         val summary = store.getAccountSummary(tenantId)
             ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, summary)
+    }
+    get("/api/v1/auth/export") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val export = store.exportTenantData(tenantId)
+            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        call.response.header("Content-Disposition", "attachment; filename=mintara-account-export.json")
+        call.respondText(export, ContentType.Application.Json)
+    }
+    delete("/api/v1/auth/account") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        if (!store.deleteTenant(tenantId)) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.NoContent)
     }
     patch("/api/v1/auth/security") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -133,7 +160,7 @@ private suspend fun respondWith2faChallenge(
     }.onSuccess { challenge ->
         call.respond(HttpStatusCode.Accepted, challenge)
     }.onFailure { ex ->
-        call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Failed to send 2FA email: ${ex.message}"))
+        call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Unable to deliver the verification email"))
     }
 }
 
@@ -238,7 +265,7 @@ private fun Route.registerAdminAuthEndpoints(
             }.getOrElse { ex ->
                 return@post call.respond(
                     HttpStatusCode.BadGateway,
-                    mapOf("error" to "Failed to send admin 2FA email: ${ex.message}"),
+                    mapOf("error" to "Unable to deliver the administrator verification email"),
                 )
             }
             return@post call.respond(HttpStatusCode.Accepted, challenge)
