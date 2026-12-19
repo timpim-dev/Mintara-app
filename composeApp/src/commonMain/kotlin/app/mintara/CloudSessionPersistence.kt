@@ -114,6 +114,7 @@ class LocalCloudSessionStore(
  */
 internal object AuthSessionUiMemory {
     var cachedAccount by mutableStateOf<ConnectedCloudAccount?>(null)
+    var appLanguage by mutableStateOf(AppLanguage.AUTO)
     var isAuthDialogOpen by mutableStateOf(false)
     var isProSheetOpen by mutableStateOf(false)
     var proSheetInitialTab by mutableStateOf(0) // 0 = Upgrade & Plans, 1 = Visual Usage

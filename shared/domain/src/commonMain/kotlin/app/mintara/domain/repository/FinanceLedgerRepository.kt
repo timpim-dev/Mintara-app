@@ -126,6 +126,7 @@ interface FinanceLedgerRepository {
         recurrenceDays: Int = 30,
     ): Budget
 
+    @Suppress("LongParameterList")
     suspend fun updateBudget(
         workspaceId: String,
         budgetId: String,
@@ -134,6 +135,7 @@ interface FinanceLedgerRepository {
         nowUtc: Long,
         periodType: String = "MONTHLY",
         recurrenceDays: Int = 30,
+        startDateIso: String? = null,
     )
 
     suspend fun deleteBudget(workspaceId: String, budgetId: String, nowUtc: Long)

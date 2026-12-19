@@ -202,13 +202,14 @@ private fun WorkMainListContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
+            val str = LocalStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Work",
+                    text = str.workTitle,
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
                 )
                 MintaraTopCrownButton(
@@ -219,8 +220,14 @@ private fun WorkMainListContent(
         }
         if (connectedAccount != null) {
             item {
+                val str = LocalStrings.current
                 MintaraExpressiveSegmentedBar(
-                    options = WorkTab.entries.map { it.label },
+                    options = WorkTab.entries.map {
+                        when (it) {
+                            WorkTab.COMMISSIONS -> str.commissions
+                            WorkTab.LINKS -> str.tabRequestLinks
+                        }
+                    },
                     selectedIndex = WorkTab.entries.indexOf(workTab),
                     onSelect = { idx -> onTabChange(WorkTab.entries[idx]) },
                 )

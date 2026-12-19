@@ -56,6 +56,7 @@ import app.mintara.domain.subscriptions.RecurrenceEngine
 import app.mintara.domain.subscriptions.Subscription
 import app.mintara.domain.subscriptions.SubscriptionCandidate
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 
 internal fun LazyListScope.subscriptionsTabItems(
     subscriptions: List<Subscription>,
@@ -268,7 +269,7 @@ internal fun MoneyItemEditDialogsHost(
         EditBudgetDialog(
             budget = b,
             onDismiss = onDismissBudget,
-            onSave = { name, limit, pType, rDays ->
+            onSave = { name, limit, pType, rDays, startDateIso ->
                 scope.launch {
                     repository.updateBudget(
                         workspaceId = workspaceId,
@@ -278,6 +279,7 @@ internal fun MoneyItemEditDialogsHost(
                         nowUtc = app.mintara.core.time.MintaraClock.nowEpochMillis(),
                         periodType = pType,
                         recurrenceDays = rDays,
+                        startDateIso = startDateIso,
                     )
                     onDismissBudget()
                 }
@@ -352,10 +354,12 @@ private fun EditTransactionDialog(
 private fun EditBudgetDialog(
     budget: app.mintara.domain.model.Budget,
     onDismiss: () -> Unit,
-    onSave: (String, Money, String, Int) -> Unit,
+    onSave: (String, Money, String, Int, String) -> Unit,
 ) {
+    val str = LocalStrings.current
     var name by remember(budget.id) { mutableStateOf(budget.name) }
     var limitStr by remember(budget.id) { mutableStateOf(budget.limit.formatPlain().substringBefore(' ')) }
+    var startDateIso by remember(budget.id) { mutableStateOf(budget.startDateIso) }
     val initPeriodIdx = when {
         budget.periodType == "MONTHLY" -> 1
         budget.recurrenceDays == 7 -> 0
@@ -384,6 +388,11 @@ private fun EditBudgetDialog(
                     )
                 }
                 OutlinedTextField(
+                    value = startDateIso,
+                    onValueChange = { startDateIso = it.take(10) },
+                    label = { Text(str.budgetStartDateLabel) },
+                )
+                OutlinedTextField(
                     value = limitStr,
                     onValueChange = { limitStr = it },
                     label = { Text("Period Limit (${budget.limit.currency.code})") },
@@ -398,17 +407,18 @@ private fun EditBudgetDialog(
                 onConfirm = {
                     val parsed = runCatching { Money.parse(limitStr, budget.limit.currency) }.getOrNull()
                     val customDays = customDaysStr.toIntOrNull() ?: 14
-                    val invalidLimit = parsed == null || !parsed.isPositive
+                    val validDate = runCatching { LocalDate.parse(startDateIso.trim()) }.isSuccess
+                    val invalidLimit = parsed == null || !parsed.isPositive || !validDate
                     val invalidCustom = periodIdx == 2 && customDays <= 0
                     if (name.isBlank() || invalidLimit || invalidCustom) {
-                        error = "Valid name, limit & period required"
+                        error = "Valid name, limit & YYYY-MM-DD start date required"
                     } else {
                         val (pType, rDays) = when (periodIdx) {
                             0 -> "CUSTOM" to 7
                             1 -> "MONTHLY" to 30
                             else -> "CUSTOM" to customDays
                         }
-                        onSave(name, parsed, pType, rDays)
+                        onSave(name, parsed, pType, rDays, startDateIso.trim())
                     }
                 },
             )

@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -162,15 +163,17 @@ fun MintaraApp(deps: MintaraDependencies) {
         )
     } ?: MintaraThemeSettings()
 
+    val strings = resolveStrings(AuthSessionUiMemory.appLanguage)
     MintaraTheme(settings = themeSettings) {
-        if (activeWs == null) {
-            Scaffold(containerColor = MaterialTheme.colorScheme.surface) { padding ->
-                Column(modifier = Modifier.padding(padding).padding(MintaraSpacing.lg)) {
-                    MintaraLoadingState("Initializing local workspace…")
+        CompositionLocalProvider(LocalStrings provides strings) {
+            if (activeWs == null) {
+                Scaffold(containerColor = MaterialTheme.colorScheme.surface) { padding ->
+                    Column(modifier = Modifier.padding(padding).padding(MintaraSpacing.lg)) {
+                        MintaraLoadingState("Initializing local workspace…")
+                    }
                 }
+                return@CompositionLocalProvider
             }
-            return@MintaraTheme
-        }
 
         val financeState = rememberWorkspaceFinanceState(activeWs, deps)
         MintaraBackgroundEventMonitor(
@@ -235,6 +238,7 @@ fun MintaraApp(deps: MintaraDependencies) {
             connectedAccount = connectedAccount,
             onAccountChange = onAccountChange,
         )
+        }
     }
 }
 
@@ -425,11 +429,19 @@ private fun AdaptiveAppScaffold(
                 ) {
                     Spacer(modifier = Modifier.height(MintaraSpacing.lg))
                     MintaraDestination.entries.forEach { destination ->
+                        val str = LocalStrings.current
+                        val localizedLabel = when (destination) {
+                            MintaraDestination.HOME -> str.navHome
+                            MintaraDestination.MONEY -> str.navMoney
+                            MintaraDestination.WORK -> str.navWork
+                            MintaraDestination.TOOLS -> str.navTools
+                            MintaraDestination.SETTINGS -> str.navSettings
+                        }
                         NavigationRailItem(
                             selected = currentDestination == destination,
                             onClick = { onNavigate(destination) },
-                            icon = { Icon(destination.icon, contentDescription = destination.contentDescription) },
-                            label = { Text(destination.label) },
+                            icon = { Icon(destination.icon, contentDescription = localizedLabel) },
+                            label = { Text(localizedLabel) },
                         )
                     }
                 }
@@ -475,7 +487,15 @@ private fun MintaraFloatingNavBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val str = LocalStrings.current
                 MintaraDestination.entries.forEach { destination ->
+                    val localizedLabel = when (destination) {
+                        MintaraDestination.HOME -> str.navHome
+                        MintaraDestination.MONEY -> str.navMoney
+                        MintaraDestination.WORK -> str.navWork
+                        MintaraDestination.TOOLS -> str.navTools
+                        MintaraDestination.SETTINGS -> str.navSettings
+                    }
                     val selected = currentDestination == destination
                     val pillColor by animateColorAsState(
                         targetValue = if (selected) {
@@ -514,7 +534,7 @@ private fun MintaraFloatingNavBar(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = destination.label,
+                            text = localizedLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -628,6 +648,7 @@ private fun DashboardScreen(
             )
         }
         item {
+            val str = LocalStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -636,7 +657,7 @@ private fun DashboardScreen(
                 val primarySummary = periodSummaries.values.firstOrNull()
                 MintaraBentoTile(
                     valueText = primarySummary?.let { mask(it.totalExpenses.formatPlain()) } ?: mask("0.00"),
-                    label = "Total Spent",
+                    label = str.totalSpent,
                     subtitle = "Transfers excluded",
                     containerColor = Color(0xFFEAE7DC),
                     contentColor = Color(0xFF1A1C16),
@@ -646,7 +667,7 @@ private fun DashboardScreen(
                 )
                 MintaraScallopBadge(
                     primaryText = state.transactions.size.toString(),
-                    secondaryText = "Entries",
+                    secondaryText = str.entries,
                     size = 144.dp,
                     lobes = 12,
                 )
@@ -667,8 +688,9 @@ private fun DashboardScreen(
             )
         }
         item {
+            val str = LocalStrings.current
             MintaraExpressiveCtaButton(
-                label = if (state.accounts.isEmpty()) "Add First Local Account" else "Open Ledger & Accounts",
+                label = if (state.accounts.isEmpty()) "Add First Local Account" else str.openLedgerCta,
                 icon = Icons.Outlined.Add,
                 onClick = { onNavigate(MintaraDestination.MONEY) },
             )
@@ -683,13 +705,14 @@ private fun DashboardQuickBentoRow(
     isSignedIn: Boolean,
     onNavigate: (MintaraDestination) -> Unit,
 ) {
+    val str = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         MintaraBentoTile(
             valueText = budgetsCount.toString(),
-            label = "Budgets",
+            label = str.budgets,
             subtitle = "$subscriptionsCount recurring",
             containerColor = Color(0xFF064C8C),
             contentColor = Color(0xFFEAF4FF),
@@ -698,8 +721,8 @@ private fun DashboardQuickBentoRow(
             onClick = { onNavigate(MintaraDestination.MONEY) },
         )
         MintaraBentoTile(
-            valueText = "Work",
-            label = "Commissions",
+            valueText = str.navWork,
+            label = str.commissions,
             subtitle = if (isSignedIn) "Links, chat & status" else "Local commissions",
             containerColor = Color(0xFF8B3100),
             contentColor = Color(0xFFFFEDE4),
@@ -760,7 +783,7 @@ private fun DashboardActivityPulseCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Activity pulse",
+                    text = LocalStrings.current.activityPulse,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
@@ -969,6 +992,7 @@ private fun SettingsShellScreen(
         return
     }
     val settings = appearance.themeSettings
+    val str = LocalStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
@@ -981,7 +1005,7 @@ private fun SettingsShellScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Settings",
+                    text = str.settingsTitle,
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
                 )
                 MintaraTopCrownButton(
@@ -996,6 +1020,25 @@ private fun SettingsShellScreen(
                 onOpenAuthDialog = appearance.onOpenAccountAuth,
                 onAccountChange = appearance.onAccountChange,
             )
+        }
+        item {
+            MintaraCard {
+                Text(
+                    text = str.languageTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = str.languageSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                MintaraExpressiveSegmentedBar(
+                    options = AppLanguage.entries.map { it.label },
+                    selectedIndex = AppLanguage.entries.indexOf(AuthSessionUiMemory.appLanguage),
+                    onSelect = { idx -> AuthSessionUiMemory.appLanguage = AppLanguage.entries[idx] },
+                )
+            }
         }
         item { AppearanceSettingsCard(settings = settings, onSettingsChange = appearance.onThemeSettingsChange) }
         item {
@@ -1021,14 +1064,14 @@ private fun SettingsShellScreen(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.VisibilityOff,
-                    title = "Privacy mode",
+                    title = str.privacyMode,
                     subtitle = "Hide financial values across the dashboard",
                     position = GroupPosition.TOP,
                     trailing = { Switch(checked = appearance.privacyMode, onCheckedChange = { appearance.onTogglePrivacy() }) },
                 )
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.Palette,
-                    title = "Dynamic color (Android 12+)",
+                    title = str.dynamicColor,
                     subtitle = "Follow system wallpaper colors where supported",
                     position = GroupPosition.MIDDLE,
                     trailing = {
@@ -1040,7 +1083,7 @@ private fun SettingsShellScreen(
                 )
                 MintaraGroupedCardRow(
                     icon = Icons.Outlined.Animation,
-                    title = "Reduced motion",
+                    title = str.reducedMotion,
                     subtitle = "Pause scalloped rotation and spring animations",
                     position = GroupPosition.BOTTOM,
                     trailing = {
@@ -1055,7 +1098,7 @@ private fun SettingsShellScreen(
         item {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.PieChartOutline,
-                title = "Plan & Visual Usage",
+                title = str.planAndUsage,
                 subtitle = appearance.connectedAccount?.limits?.tierName ?: "Free • Quotas & Pro Upgrade",
                 position = GroupPosition.SINGLE,
                 onClick = { AuthSessionUiMemory.openUsageScreen() },
@@ -1064,7 +1107,7 @@ private fun SettingsShellScreen(
         item {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.Info,
-                title = "About Mintara",
+                title = str.aboutMintara,
                 subtitle = "v$MINTARA_APP_VERSION • Updates & Developer (7_starred_wix)",
                 position = GroupPosition.SINGLE,
                 onClick = { showAbout = true },

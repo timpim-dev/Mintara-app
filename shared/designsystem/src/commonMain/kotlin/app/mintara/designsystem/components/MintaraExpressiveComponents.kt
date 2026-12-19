@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,8 +107,8 @@ fun MintaraScallopBadge(
                     val cx = this.size.width / 2f
                     val cy = this.size.height / 2f
                     val baseR = (minOf(cx, cy) - 5.dp.toPx()) * 0.88f
-                    val cachedPath = buildScallopPath(Offset(cx, cy), baseR, lobes, 0.115f, steps = 96)
-                    val stroke = Stroke(width = 3.5.dp.toPx())
+                    val cachedPath = buildScallopPath(Offset(cx, cy), baseR, lobes, 0.088f, steps = 160)
+                    val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     onDrawBehind {
                         drawPath(path = cachedPath, color = fillColor)
                         drawPath(path = cachedPath, color = strokeColor, style = stroke)
@@ -604,7 +605,7 @@ private fun RotatingAmbientShapeNode(
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val radius = size.minDimension * 0.44f
                 val scallopPath = if (style == AmbientShapeStyle.SCALLOPS) {
-                    buildScallopPath(center, radius, lobes, 0.11f, steps = 84)
+                    buildScallopPath(center, radius, lobes, 0.082f, steps = 144)
                 } else {
                     null
                 }
@@ -632,13 +633,20 @@ private fun buildScallopPath(
     steps: Int,
 ): Path {
     val amp = radius * amplitudeRatio
-    val path = Path()
-    for (i in 0..steps) {
+    val pts = ArrayList<Offset>(steps)
+    for (i in 0 until steps) {
         val theta = (2.0 * PI * i) / steps
         val r = radius + amp * cos(lobes * theta).toFloat()
-        val x = center.x + r * cos(theta).toFloat()
-        val y = center.y + r * sin(theta).toFloat()
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        pts.add(Offset(center.x + r * cos(theta).toFloat(), center.y + r * sin(theta).toFloat()))
+    }
+    val path = Path()
+    val firstMid = Offset((pts[0].x + pts[1].x) / 2f, (pts[0].y + pts[1].y) / 2f)
+    path.moveTo(firstMid.x, firstMid.y)
+    for (i in 1..steps) {
+        val curr = pts[i % steps]
+        val next = pts[(i + 1) % steps]
+        val mid = Offset((curr.x + next.x) / 2f, (curr.y + next.y) / 2f)
+        path.quadraticTo(curr.x, curr.y, mid.x, mid.y)
     }
     path.close()
     return path

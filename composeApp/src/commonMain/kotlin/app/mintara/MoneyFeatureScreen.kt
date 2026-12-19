@@ -74,6 +74,10 @@ import app.mintara.domain.repository.NewTransactionRequest
 import app.mintara.domain.repository.SubscriptionRepository
 import app.mintara.domain.subscriptions.Subscription
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 private enum class MoneyTab(val label: String) {
     ACCOUNTS("Accounts"),
@@ -107,6 +111,7 @@ fun MoneyFeatureScreen(
     var editingSub by remember { mutableStateOf<Subscription?>(null) }
     var editingIncome by remember { mutableStateOf<ScheduledIncome?>(null) }
     val scope = rememberCoroutineScope()
+    val str = LocalStrings.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -120,7 +125,7 @@ fun MoneyFeatureScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Money",
+                    text = str.moneyTitle,
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
                 )
                 MintaraTopCrownButton(
@@ -131,7 +136,7 @@ fun MoneyFeatureScreen(
         }
         item {
             MintaraExpressiveSegmentedBar(
-                options = MoneyTab.entries.map { it.label },
+                options = listOf(str.tabAccounts, str.tabLedger, str.tabBudgets, str.tabRecurring),
                 selectedIndex = MoneyTab.entries.indexOf(selectedTab),
                 onSelect = { idx -> selectedTab = MoneyTab.entries[idx] },
             )
@@ -468,7 +473,7 @@ private fun LazyListScope.budgetsTabItems(
                             maxLines = 1,
                         )
                         Text(
-                            text = "${budget.cadenceLabel} • ${progress.dailyAllowance.formatPlain()} / day",
+                            text = "${budget.cadenceLabel} • ${progress.dailyAllowance.formatPlain()} / day • ${budget.startDateIso}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -677,14 +682,14 @@ private fun MoneyDialogsHost(
         }
         MoneyDialog.BUDGET -> AddBudgetDialog(
             onDismiss = onDismiss,
-            onSave = { name, limit, periodType, recurrenceDays ->
+            onSave = { name, limit, periodType, recurrenceDays, startDateIso ->
                 scope.launch {
                     repository.createBudget(
                         workspaceId = state.workspace.id,
                         name = name,
                         categoryId = null,
-                        startDateIso = "2026-12-01",
-                        endDateIso = "2026-12-31",
+                        startDateIso = startDateIso,
+                        endDateIso = "2099-12-31",
                         limit = limit,
                         rolloverEnabled = false,
                         alertThresholdPct = 80,
@@ -861,22 +866,32 @@ private fun AddTransactionDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Suppress("CyclomaticComplexMethod")
+@OptIn(ExperimentalLayoutApi::class, kotlin.time.ExperimentalTime::class)
 @Composable
 private fun AddBudgetDialog(
     onDismiss: () -> Unit,
-    onSave: (String, Money, String, Int) -> Unit,
+    onSave: (String, Money, String, Int, String) -> Unit,
 ) {
+    val todayIso = remember {
+        Instant.fromEpochMilliseconds(MintaraClock.nowEpochMillis())
+            .toLocalDateTime(TimeZone.UTC)
+            .date
+            .toString()
+    }
+    val monthStartIso = remember(todayIso) { todayIso.substring(0, 7) + "-01" }
+    val str = LocalStrings.current
     var name by remember { mutableStateOf("Food & Groceries") }
     var currency by remember { mutableStateOf(CurrencyCode.EUR) }
     var limitStr by remember { mutableStateOf("120.00") }
     var periodIdx by remember { mutableStateOf(0) } // 0 = Weekly, 1 = Monthly, 2 = Every X Days
     var customDaysStr by remember { mutableStateOf("14") }
+    var startDateIso by remember { mutableStateOf(todayIso) }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Recurring Budget") },
+        title = { Text(str.createBudgetCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Budget name") })
@@ -892,7 +907,22 @@ private fun AddBudgetDialog(
                         label = { Text("Repeat every X days") },
                     )
                 }
+                OutlinedTextField(
+                    value = startDateIso,
+                    onValueChange = { startDateIso = it.take(10) },
+                    label = { Text(str.budgetStartDateLabel) },
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = startDateIso == todayIso,
+                        onClick = { startDateIso = todayIso },
+                        label = { Text("Today") },
+                    )
+                    FilterChip(
+                        selected = startDateIso == monthStartIso,
+                        onClick = { startDateIso = monthStartIso },
+                        label = { Text("1st of Month") },
+                    )
                     listOf(CurrencyCode.EUR, CurrencyCode.USD, CurrencyCode.GBP).forEach { c ->
                         FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
                     }
@@ -912,17 +942,18 @@ private fun AddBudgetDialog(
                 onConfirm = {
                     val parsed = runCatching { Money.parse(limitStr, currency) }.getOrNull()
                     val customDays = customDaysStr.toIntOrNull() ?: 14
-                    val invalidLimit = parsed == null || !parsed.isPositive
+                    val validDate = runCatching { LocalDate.parse(startDateIso.trim()) }.isSuccess
+                    val invalidLimit = parsed == null || !parsed.isPositive || !validDate
                     val badCustom = periodIdx == 2 && customDays <= 0
                     if (name.isBlank() || invalidLimit || badCustom) {
-                        error = "Enter a valid name, limit, and period"
+                        error = "Enter a valid name, limit, and YYYY-MM-DD start date"
                     } else {
                         val (pType, rDays) = when (periodIdx) {
                             0 -> "CUSTOM" to 7
                             1 -> "MONTHLY" to 30
                             else -> "CUSTOM" to customDays
                         }
-                        onSave(name, parsed, pType, rDays)
+                        onSave(name, parsed, pType, rDays, startDateIso.trim())
                     }
                 },
             )

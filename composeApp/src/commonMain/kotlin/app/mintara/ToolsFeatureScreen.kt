@@ -115,13 +115,14 @@ fun ToolsFeatureScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
+            val str = LocalStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Tools",
+                    text = str.toolsTitle,
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
                 )
                 MintaraTopCrownButton(
@@ -131,8 +132,15 @@ fun ToolsFeatureScreen(
             }
         }
         item {
+            val str = LocalStrings.current
             MintaraExpressiveSegmentedBar(
-                options = ToolsTab.entries.map { it.label },
+                options = ToolsTab.entries.map {
+                    when (it) {
+                        ToolsTab.PRINT_ESTIMATOR -> str.tabPrint3d
+                        ToolsTab.TRADE_EVALUATOR -> str.tabTrade
+                        ToolsTab.OWED_INTEREST -> str.tabOwed
+                    }
+                },
                 selectedIndex = ToolsTab.entries.indexOf(selectedTab),
                 onSelect = { idx -> selectedTab = ToolsTab.entries[idx] },
             )

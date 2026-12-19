@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 
 @Suppress("LargeClass")
 class SqlDelightFinanceLedgerRepository(
@@ -483,7 +486,7 @@ class SqlDelightFinanceLedgerRepository(
         require(alertThresholdPct in 1..100) { "Alert threshold must be 1..100" }
         val normalizedPeriod = if (periodType == "CUSTOM") "CUSTOM" else "MONTHLY"
         val cleanDays = if (normalizedPeriod == "MONTHLY") 30 else recurrenceDays.coerceIn(1, 3650)
-        val dayStartUtc = nowUtc - (nowUtc % 86_400_000L)
+        val anchorUtc = parseIsoDateUtcOrDefault(startDateIso, nowUtc - (nowUtc % 86_400_000L))
         val id = IdGenerator.newUuid()
         database.mintaraQueries.insertBudget(
             id = id,
@@ -499,7 +502,7 @@ class SqlDelightFinanceLedgerRepository(
             alert_threshold_pct = alertThresholdPct.toLong(),
             is_template = 0L,
             recurrence_days = cleanDays.toLong(),
-            anchor_utc = dayStartUtc,
+            anchor_utc = anchorUtc,
             created_at_utc = nowUtc,
             updated_at_utc = nowUtc,
         )
@@ -515,10 +518,11 @@ class SqlDelightFinanceLedgerRepository(
             rolloverEnabled = rolloverEnabled,
             alertThresholdPct = alertThresholdPct,
             recurrenceDays = cleanDays,
-            anchorUtc = dayStartUtc,
+            anchorUtc = anchorUtc,
         )
     }
 
+    @Suppress("LongParameterList")
     override suspend fun updateBudget(
         workspaceId: String,
         budgetId: String,
@@ -527,6 +531,7 @@ class SqlDelightFinanceLedgerRepository(
         nowUtc: Long,
         periodType: String,
         recurrenceDays: Int,
+        startDateIso: String?,
     ) {
         withContext(ioDispatcher) {
             val trimmed = name.trim()
@@ -534,17 +539,26 @@ class SqlDelightFinanceLedgerRepository(
             require(limit.isPositive) { "Budget limit must be positive" }
             val normalizedPeriod = if (periodType == "CUSTOM") "CUSTOM" else "MONTHLY"
             val cleanDays = if (normalizedPeriod == "MONTHLY") 30 else recurrenceDays.coerceIn(1, 3650)
+            val existing = database.mintaraQueries.selectBudgets(workspaceId).executeAsList().firstOrNull { it.id == budgetId }
+            val resolvedStartIso = startDateIso?.trim()?.ifBlank { null } ?: existing?.start_date_iso ?: "2026-12-19"
+            val anchorUtc = parseIsoDateUtcOrDefault(resolvedStartIso, existing?.anchor_utc ?: (nowUtc - (nowUtc % 86_400_000L)))
             database.mintaraQueries.updateBudget(
                 name = trimmed,
                 limit_minor = limit.minorUnits,
                 period_type = normalizedPeriod,
                 recurrence_days = cleanDays.toLong(),
+                start_date_iso = resolvedStartIso,
+                anchor_utc = anchorUtc,
                 updated_at_utc = nowUtc,
                 id = budgetId,
                 workspace_id = workspaceId,
             )
         }
     }
+
+    private fun parseIsoDateUtcOrDefault(iso: String, fallbackUtc: Long): Long =
+        runCatching { LocalDate.parse(iso.trim()).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds() }
+            .getOrDefault(fallbackUtc)
 
     override suspend fun deleteBudget(workspaceId: String, budgetId: String, nowUtc: Long) {
         withContext(ioDispatcher) {

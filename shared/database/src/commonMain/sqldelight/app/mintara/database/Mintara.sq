@@ -139,7 +139,7 @@ INSERT INTO budget(
 
 updateBudget:
 UPDATE budget
-SET name = ?, limit_minor = ?, period_type = ?, recurrence_days = ?, updated_at_utc = ?, entity_version = entity_version + 1
+SET name = ?, limit_minor = ?, period_type = ?, recurrence_days = ?, start_date_iso = ?, anchor_utc = ?, updated_at_utc = ?, entity_version = entity_version + 1
 WHERE id = ? AND workspace_id = ? AND is_deleted = 0;
 
 softDeleteBudget:
