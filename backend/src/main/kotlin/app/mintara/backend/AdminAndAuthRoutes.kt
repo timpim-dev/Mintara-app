@@ -20,6 +20,7 @@ import java.security.MessageDigest
 private const val ADMIN_COOKIE_NAME = "mintara_admin_session"
 private const val ADMIN_SESSION_HEADER = "X-Admin-Session"
 
+@Suppress("CyclomaticComplexMethod")
 internal fun Route.registerAuthRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
@@ -27,19 +28,19 @@ internal fun Route.registerAuthRoutes(
     rateLimiter: RequestRateLimiter,
 ) {
     post("/api/v1/auth/register") {
-        if (!rateLimiter.allow("register:${call.request.local.remoteHost}")) {
+        if (!rateLimiter.allow("register:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handleRegister(call, store, config, twoFactor)
     }
     post("/api/v1/auth/login") {
-        if (!rateLimiter.allow("login:${call.request.local.remoteHost}")) {
+        if (!rateLimiter.allow("login:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handleLogin(call, store, config, twoFactor)
     }
     post("/api/v1/auth/verify-2fa") {
-        if (!rateLimiter.allow("verify-2fa:${call.request.local.remoteHost}")) {
+        if (!rateLimiter.allow("verify-2fa:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         val req = call.receive<VerifyEmail2faRequest>()
@@ -299,6 +300,7 @@ private fun Route.registerAdminAuthEndpoints(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
 private fun Route.registerAdminManagementEndpoints(
     store: TenantIsolatedStore,
     config: BackendConfig,
@@ -351,6 +353,31 @@ private fun Route.registerAdminManagementEndpoints(
             ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, updated)
     }
+
+    get("/api/v1/admin/support") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, store.listSupportTickets())
+    }
+
+    patch("/api/v1/admin/support/{ticketId}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@patch call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val id = call.parameters["ticketId"].orEmpty()
+        val body = call.receive<SupportStatusPatchRequest>()
+        val updated = store.updateSupportTicketStatus(id, body.status)
+            ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Ticket not found"))
+        call.respond(HttpStatusCode.OK, updated)
+    }
+
+    get("/api/v1/admin/telemetry/crashes") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, store.listCrashReports())
+    }
 }
 
 private fun issuePersistentAdminSession(
@@ -381,14 +408,14 @@ private fun isHttpsRequest(call: ApplicationCall): Boolean {
     return proto.contains("https", ignoreCase = true) || cfVisitor.contains("https", ignoreCase = true)
 }
 
-private fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {
+internal fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {
     val rawHost = (call.request.header("X-Forwarded-Host") ?: call.request.header("Host")).orEmpty()
     val hostOnly = rawHost.substringBefore(':').trim().lowercase()
     val isLocalDevHost = hostOnly in setOf("", "localhost", "127.0.0.1")
     return hostOnly == config.adminDomain.trim().lowercase() || (!config.strictAdminDomain && isLocalDevHost)
 }
 
-private fun isAdminAuthenticated(
+internal fun isAdminAuthenticated(
     call: ApplicationCall,
     config: BackendConfig,
     store: TenantIsolatedStore,

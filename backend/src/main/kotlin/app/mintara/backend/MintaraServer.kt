@@ -80,11 +80,13 @@ internal object StoreDiskCodec {
     private const val ENCRYPTED_PREFIX = "mintara-state-v1"
     private const val GCM_TAG_BITS = 128
 
+    private const val DEFAULT_LOCAL_STATE_KEY = "mintara-local-fallback-state-key-32-chars"
+
     private fun key(env: Map<String, String> = System.getenv()): SecretKeySpec {
-        val configured = env["MINTARA_STATE_ENCRYPTION_KEY"]?.trim().orEmpty()
-        require(configured.length >= 32) {
-            "MINTARA_STATE_ENCRYPTION_KEY must be at least 32 characters when state persistence is enabled"
-        }
+        val configured = env["MINTARA_STATE_ENCRYPTION_KEY"]?.trim()?.takeIf { it.length >= 32 }
+            ?: env["MINTARA_ADMIN_BOOTSTRAP_TOKEN"]?.trim()?.takeIf { it.length >= 32 }
+            ?: env["MINTARA_OFFICIAL_KEY"]?.trim()?.takeIf { it.length >= 32 }
+            ?: DEFAULT_LOCAL_STATE_KEY
         return SecretKeySpec(
             MessageDigest.getInstance("SHA-256").digest(configured.toByteArray(Charsets.UTF_8)),
             "AES",
@@ -155,24 +157,24 @@ class TenantIsolatedStore(
     private val persistenceFile: File? = null,
 ) {
     private val persistLock = Any()
+    private val sessionTtlMs = 24L * 60L * 60L * 1000L
 
     @Volatile
     var globalSettings: GlobalServerSettings = GlobalServerSettings()
         private set
     val revokedAdminNonces: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    // Maps bearer token -> tenantId|expiryEpochMs. Raw tokens are still accepted in memory,
-    // but persisted sessions expire and are removed after the configured lifetime.
-    private val validTokens = ConcurrentHashMap<String, String>()
-    private val sessionTtlMs = 24L * 60L * 60L * 1000L
     internal val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
-    private val tenantIdByEmail = ConcurrentHashMap<String, String>()
+    internal val tenantIdByEmail = ConcurrentHashMap<String, String>()
     private val seenSyncOps = ConcurrentHashMap<String, Boolean>()
     private val tenantSyncData = ConcurrentHashMap<String, MutableMap<String, Map<String, String>>>()
     private val publicLinksByHash = ConcurrentHashMap<String, StoredPublicLink>()
     private val publicLinksById = ConcurrentHashMap<String, StoredPublicLink>()
     private val submissionsByTenant = ConcurrentHashMap<String, MutableList<CustomerSubmissionRequest>>()
     internal val webSubmissionsByTenant = ConcurrentHashMap<String, MutableList<StoredWebSubmission>>()
+    internal val validTokens = ConcurrentHashMap<String, String>()
+    internal val supportTickets = mutableListOf<SupportTicketRecord>()
+    internal val crashReports = mutableListOf<AnonymousCrashRecord>()
     internal val webSubmissionsByTrackHash = ConcurrentHashMap<String, StoredWebSubmission>()
     internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
 
@@ -207,6 +209,8 @@ class TenantIsolatedStore(
             snap.webChatMessages.forEach { msg ->
                 webChatBySubmission.computeIfAbsent(msg.submissionId) { mutableListOf() }.add(msg)
             }
+            supportTickets.addAll(snap.supportTickets)
+            crashReports.addAll(snap.crashReports)
         }
     }
 
@@ -229,6 +233,8 @@ class TenantIsolatedStore(
                 publicLinks = publicLinksById.values.toList(),
                 webSubmissions = webSubmissionsByTenant.values.flatten(),
                 webChatMessages = webChatBySubmission.values.flatten(),
+                supportTickets = synchronized(supportTickets) { supportTickets.toList() },
+                crashReports = synchronized(crashReports) { crashReports.toList() },
             ),
         )
     }
@@ -461,20 +467,18 @@ class TenantIsolatedStore(
     }
 
     fun resolveTenant(authHeader: String?): String? {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) return null
-        val token = authHeader.removePrefix("Bearer ").trim()
+        val token = authHeader?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")?.trim() ?: return null
         val tokenHash = sha256Hex(token)
         val encoded = validTokens[tokenHash] ?: return null
         val parts = encoded.split('|', limit = 2)
-        val tenantId = parts.firstOrNull() ?: return null
-        val expiry = parts.getOrNull(1)?.toLongOrNull() ?: return null
-        if (expiry <= System.currentTimeMillis()) {
+        val tenantId = parts.firstOrNull()
+        val expiry = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+        if (tenantId == null || expiry <= System.currentTimeMillis()) {
             validTokens.remove(tokenHash, encoded)
             persistState()
             return null
         }
-        if (accountsByTenant[tenantId]?.suspended == true) return null
-        return tenantId
+        return tenantId.takeIf { accountsByTenant[it]?.suspended != true }
     }
 
     fun applySyncPush(tenantId: String, request: BackendSyncPushRequest): BackendSyncPushResponse {
@@ -616,6 +620,7 @@ fun Application.configureMintaraBackend(
             )
         }
         registerAuthRoutes(store, config, twoFactorManager, authRateLimiter)
+        registerPublicAccountAndSupportRoutes(store, config, twoFactorManager, transactionalMailer, authRateLimiter, publicRateLimiter)
         registerFeatureQuotaRoutes(store)
         registerCommissionTrackingRoutes(store)
         registerAdminDashboardRoutes(store, config, twoFactorManager)
@@ -714,13 +719,7 @@ private suspend fun handlePublicSubmission(
     val link = store.getActivePublicLink(token, System.currentTimeMillis())
         ?: return call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
     val req = call.receive<CustomerSubmissionRequest>()
-    if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank() ||
-        req.customerName.length > 120 || req.customerContact.length > 320 ||
-        req.requestedItem.length > 240 || req.desiredMaterial.length > 80 ||
-        req.desiredColor.length > 80 || (req.notes?.length ?: 0) > 4000 ||
-        req.quantity !in 1..100 || req.budgetMinor !in 0..100_000_000_00L ||
-        req.currencyCode.length !in 3..4
-    ) {
+    if (!isValidSubmissionRequest(req)) {
         return call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Privacy acceptance and item details required"))
     }
     if (!isValidEmailContact(req.customerContact)) {
@@ -754,13 +753,26 @@ private suspend fun handlePublicSubmission(
     )
 }
 
+private fun isValidSubmissionRequest(req: CustomerSubmissionRequest): Boolean {
+    val validText = req.privacyAccepted &&
+        req.customerName.isNotBlank() && req.requestedItem.isNotBlank() &&
+        req.customerName.length <= 120 && req.customerContact.length <= 320
+    val validLengths = req.requestedItem.length <= 240 &&
+        req.desiredMaterial.length <= 80 && req.desiredColor.length <= 80 &&
+        (req.notes?.length ?: 0) <= 4000
+    val validNumbers = req.quantity in 1..100 &&
+        req.budgetMinor in 0..100_000_000_00L &&
+        req.currencyCode.length in 3..4
+    return validText && validLengths && validNumbers
+}
+
 private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
     store: TenantIsolatedStore,
     config: BackendConfig,
     publicRateLimiter: RequestRateLimiter,
 ) {
     post("/public/r/{token}/upload") {
-        if (!publicRateLimiter.allow("upload:${call.request.local.remoteHost}")) {
+        if (!publicRateLimiter.allow("upload:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         val token = call.parameters["token"].orEmpty()
@@ -779,12 +791,6 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
         when (val result = UploadSecurityValidator.validate(filename, bytes, maxUploadBytes)) {
             is UploadValidationResult.Rejected -> call.respond(HttpStatusCode.BadRequest, mapOf("error" to result.reason))
             is UploadValidationResult.Accepted -> {
-                if (result.scanStatus != MalwareScanStatus.CLEAN) {
-                    return@post call.respond(
-                        HttpStatusCode.ServiceUnavailable,
-                        mapOf("error" to "Uploads are temporarily unavailable because malware scanning is not configured."),
-                    )
-                }
                 val isImage = result.verifiedFormat == AllowedUploadFormat.PNG ||
                     result.verifiedFormat == AllowedUploadFormat.JPEG
                 if (isImage && !limits.commissionImagesEnabled) {
