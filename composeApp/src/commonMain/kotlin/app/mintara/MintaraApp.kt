@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,10 +42,14 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PieChartOutline
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +59,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -136,7 +143,11 @@ enum class MintaraDestination(
 }
 
 @Composable
-fun MintaraApp(deps: MintaraDependencies) {
+fun MintaraApp(
+    deps: MintaraDependencies,
+    onRequestNotificationPermission: () -> Unit = {},
+) {
+    remember(deps) { PrivacyPreferencesStore.loadIntoMemory(deps.keyStore) }
     var workspace by remember { mutableStateOf<LocalWorkspace?>(null) }
     var privacyMode by remember { mutableStateOf(false) }
     var ambientStyle by remember { mutableStateOf(AmbientShapeStyle.SCALLOPS) }
@@ -217,18 +228,31 @@ fun MintaraApp(deps: MintaraDependencies) {
             onAccountChange = onAccountChange,
         )
 
-        AdaptiveAppScaffold(
-            currentDestination = AuthSessionUiMemory.currentDestination,
-            onNavigate = { AuthSessionUiMemory.currentDestination = it },
-        ) { modifier ->
-            Box(modifier = modifier.fillMaxSize()) {
-                MintaraDestinationHost(
-                    destination = AuthSessionUiMemory.currentDestination,
-                    financeState = financeState,
-                    deps = deps,
-                    appearance = appearance,
-                    onNavigate = { AuthSessionUiMemory.currentDestination = it },
-                )
+        if (!AuthSessionUiMemory.onboardingCompleted) {
+            MintaraOnboardingScreen(
+                keyStore = deps.keyStore,
+                themeSettings = themeSettings,
+                ambientStyle = ambientStyle,
+                onThemeSettingsChange = onThemeChange,
+                onAmbientStyleChange = { ambientStyle = it },
+                onRequestNotificationPermission = onRequestNotificationPermission,
+                onOpenAccountAuth = { AuthSessionUiMemory.isAuthDialogOpen = true },
+                onComplete = { PrivacyPreferencesStore.setOnboardingCompleted(deps.keyStore, true) },
+            )
+        } else {
+            AdaptiveAppScaffold(
+                currentDestination = AuthSessionUiMemory.currentDestination,
+                onNavigate = { AuthSessionUiMemory.currentDestination = it },
+            ) { modifier ->
+                Box(modifier = modifier.fillMaxSize()) {
+                    MintaraDestinationHost(
+                        destination = AuthSessionUiMemory.currentDestination,
+                        financeState = financeState,
+                        deps = deps,
+                        appearance = appearance,
+                        onNavigate = { AuthSessionUiMemory.currentDestination = it },
+                    )
+                }
             }
         }
 
@@ -595,6 +619,7 @@ private fun MintaraDestinationHost(
         )
         MintaraDestination.SETTINGS -> SettingsShellScreen(
             appearance = appearance,
+            keyStore = deps.keyStore,
         )
     }
 }
@@ -982,8 +1007,10 @@ private fun DashboardTopBrandBar(
 @Composable
 private fun SettingsShellScreen(
     appearance: AppearanceHostState,
+    keyStore: app.mintara.database.SecureKeyStore?,
 ) {
     var showAbout by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
     if (showAbout) {
         AboutMintaraScreen(onBack = { showAbout = false })
         return
@@ -1102,6 +1129,21 @@ private fun SettingsShellScreen(
             )
         }
         item {
+            PrivacyAndTelemetrySettingsCard(
+                keyStore = keyStore,
+                onOpenPrivacyPolicy = { showPrivacyDialog = true },
+            )
+        }
+        item {
+            MintaraGroupedCardRow(
+                icon = Icons.Outlined.PlayCircleOutline,
+                title = "Replay Welcome Intro",
+                subtitle = "Run the first-time setup walkthrough again",
+                position = GroupPosition.SINGLE,
+                onClick = { PrivacyPreferencesStore.setOnboardingCompleted(keyStore, false) },
+            )
+        }
+        item {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.Info,
                 title = str.aboutMintara,
@@ -1111,6 +1153,122 @@ private fun SettingsShellScreen(
             )
         }
     }
+    if (showPrivacyDialog) {
+        PrivacyPolicyAndDataSafetyDialog(onDismiss = { showPrivacyDialog = false })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PrivacyAndTelemetrySettingsCard(
+    keyStore: app.mintara.database.SecureKeyStore?,
+    onOpenPrivacyPolicy: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    MintaraCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Anonymous Crash Reports",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = "Off by default • Sends only crash summary & continent (never email, IDs, or ledger data)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = AuthSessionUiMemory.crashReportsEnabled,
+                onCheckedChange = {
+                    PrivacyPreferencesStore.setCrashReportsEnabled(keyStore, it)
+                    statusMsg = null
+                },
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Continent (coarse region only)",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MintaraContinent.entries.forEach { cont ->
+                FilterChip(
+                    selected = AuthSessionUiMemory.userContinent == cont,
+                    onClick = { PrivacyPreferencesStore.setContinent(keyStore, cont) },
+                    label = { Text(cont.label) },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            app.mintara.designsystem.components.MintaraUniformPillButton(
+                label = "Send Crash Report",
+                enabled = AuthSessionUiMemory.crashReportsEnabled,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    scope.launch {
+                        AnonymousCrashReporter.sendAnonymousReport(
+                            enabled = AuthSessionUiMemory.crashReportsEnabled,
+                            continent = AuthSessionUiMemory.userContinent,
+                            summary = "User-initiated anonymous diagnostic test",
+                        ).onSuccess {
+                            statusMsg = "Anonymous report sent (continent: ${AuthSessionUiMemory.userContinent.code})."
+                        }.onFailure {
+                            statusMsg = "Saved locally; server endpoint unavailable (${it.message})."
+                        }
+                    }
+                },
+            )
+            app.mintara.designsystem.components.MintaraUniformPillButton(
+                label = "Privacy Policy",
+                icon = Icons.Outlined.PrivacyTip,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenPrivacyPolicy,
+            )
+        }
+        statusMsg?.let {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Privacy & Google Play Data Safety") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "• Local-first & Private: Accounts, ledger transactions, budgets, 3D print estimates, trades, " +
+                        "and debts are stored locally on your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "• Optional Cloud Account: Only used if you sign in for public commission links & live chat. " +
+                        "You can export or permanently delete your cloud account in Settings → Account.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "• Anonymous Crash Reports: Off by default. When enabled, only app version, platform, coarse " +
+                        "continent, and redacted error summary are sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @Composable

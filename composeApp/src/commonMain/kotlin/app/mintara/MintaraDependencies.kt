@@ -22,7 +22,7 @@ import app.mintara.domain.repository.WorkspaceRepository
 
 class MintaraDependencies(
     driverFactory: DatabaseDriverFactory,
-    keyStore: SecureKeyStore? = null,
+    val keyStore: SecureKeyStore? = null,
 ) {
     val database: MintaraDatabase = MintaraDatabase(driverFactory.createDriver())
     val cloudSessionStore: LocalCloudSessionStore = LocalCloudSessionStore(database, keyStore)

@@ -13,7 +13,13 @@ import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import io.ktor.client.request.delete
+import io.ktor.client.statement.bodyAsText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -309,6 +315,44 @@ object CloudAuthClient {
         throw IllegalStateException(friendlyNetworkErrorMessage(ex), ex)
     }
 
+    suspend fun exportAccountData(existing: ConnectedCloudAccount): Result<String> = runCatching {
+        val client = createClient()
+        try {
+            val resp = client.get("${existing.apiBaseUrl}/v1/auth/export") {
+                header(HttpHeaders.Authorization, "Bearer ${existing.accessToken}")
+            }
+            if (!resp.status.isSuccess()) {
+                val errMsg = runCatching { resp.body<RemoteErrorResponse>().error }
+                    .getOrDefault("Failed to export account data (HTTP ${resp.status.value})")
+                error(errMsg)
+            }
+            resp.bodyAsText()
+        } finally {
+            client.close()
+        }
+    }.recoverCatching { ex ->
+        throw IllegalStateException(friendlyNetworkErrorMessage(ex), ex)
+    }
+
+    suspend fun deleteAccount(existing: ConnectedCloudAccount): Result<Unit> = runCatching {
+        val client = createClient()
+        try {
+            val resp = client.delete("${existing.apiBaseUrl}/v1/auth/account") {
+                header(HttpHeaders.Authorization, "Bearer ${existing.accessToken}")
+            }
+            if (!resp.status.isSuccess()) {
+                val errMsg = runCatching { resp.body<RemoteErrorResponse>().error }
+                    .getOrDefault("Failed to delete account (HTTP ${resp.status.value})")
+                error(errMsg)
+            }
+            Unit
+        } finally {
+            client.close()
+        }
+    }.recoverCatching { ex ->
+        throw IllegalStateException(friendlyNetworkErrorMessage(ex), ex)
+    }
+
     private fun RemoteAuthResponse.toConnectedAccount(mode: BackendMode, baseUrl: String) =
         ConnectedCloudAccount(
             backendMode = mode,
@@ -371,6 +415,8 @@ private fun ConnectedAccountSettingsContent(
     val scope = rememberCoroutineScope()
     var isUpdating2fa by remember { mutableStateOf(false) }
     var secError by remember { mutableStateOf<String?>(null) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val storageProgress = (
         connectedAccount.storageUsedBytes.toFloat() /
             connectedAccount.limits.maxStorageBytes.coerceAtLeast(1L).toFloat()
@@ -416,6 +462,38 @@ private fun ConnectedAccountSettingsContent(
                     onClick = { onAccountChange(null) },
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MintaraUniformPillButton(
+                    label = "Edit Account",
+                    icon = Icons.Outlined.Edit,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showEditDialog = true },
+                )
+                MintaraUniformPillButton(
+                    label = "Delete Account",
+                    icon = Icons.Outlined.DeleteOutline,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showDeleteDialog = true },
+                )
+            }
+        }
+        if (showEditDialog) {
+            EditConnectedAccountDialog(
+                connectedAccount = connectedAccount,
+                onDismiss = { showEditDialog = false },
+                onAccountChange = onAccountChange,
+            )
+        }
+        if (showDeleteDialog) {
+            DeleteConnectedAccountDialog(
+                connectedAccount = connectedAccount,
+                onDismiss = { showDeleteDialog = false },
+                onDeleted = {
+                    showDeleteDialog = false
+                    onAccountChange(null)
+                },
+            )
         }
         MintaraGroupedCardRow(
             icon = Icons.Outlined.Lock,
@@ -793,4 +871,147 @@ internal fun friendlyNetworkErrorMessage(ex: Throwable): String {
     val hostLabel = if (!host.isNullOrBlank()) "\"$host\"" else "server"
     return "Cannot resolve $hostLabel. Check domain spelling, internet connection, or enable Mintara's " +
         "Network permission in Android Settings → Apps → Mintara → Permissions."
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun EditConnectedAccountDialog(
+    connectedAccount: ConnectedCloudAccount,
+    onDismiss: () -> Unit,
+    onAccountChange: (ConnectedCloudAccount?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var busy by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Account") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Email: ${connectedAccount.email}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "Plan: ${connectedAccount.limits.tierName} • Server: ${connectedAccount.backendMode.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                MintaraUniformPillButton(
+                    label = if (connectedAccount.alwaysRequireLogin2fa) "2FA Every Login: ON" else "2FA Every Login: OFF",
+                    filled = connectedAccount.alwaysRequireLogin2fa,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (busy) return@MintaraUniformPillButton
+                        busy = true
+                        statusMsg = null
+                        scope.launch {
+                            CloudAuthClient.updateLogin2faPreference(
+                                connectedAccount,
+                                !connectedAccount.alwaysRequireLogin2fa,
+                            )
+                                .onSuccess {
+                                    onAccountChange(it)
+                                    statusMsg = "Updated 2FA preference."
+                                }
+                                .onFailure { statusMsg = it.message }
+                            busy = false
+                        }
+                    },
+                )
+                MintaraUniformPillButton(
+                    label = "Export Account Data (JSON)",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (busy) return@MintaraUniformPillButton
+                        busy = true
+                        statusMsg = null
+                        scope.launch {
+                            CloudAuthClient.exportAccountData(connectedAccount)
+                                .onSuccess { jsonText ->
+                                    clipboard.setText(AnnotatedString(jsonText))
+                                    statusMsg = "Exported JSON copied to clipboard."
+                                }
+                                .onFailure { statusMsg = it.message }
+                            busy = false
+                        }
+                    },
+                )
+                MintaraUniformPillButton(
+                    label = "Switch Account / Server",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        onDismiss()
+                        AuthSessionUiMemory.isAuthDialogOpen = true
+                    },
+                )
+                statusMsg?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun DeleteConnectedAccountDialog(
+    connectedAccount: ConnectedCloudAccount,
+    onDismiss: () -> Unit,
+    onDeleted: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = { Text("Delete Cloud Account?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "This permanently deletes ${connectedAccount.email} and all server-side request links, " +
+                        "commission submissions, and chat history. Local offline ledger data on this device stays intact.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "Need to delete without the app? Use your Mintara Cloud host account deletion page.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                errorMsg?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !deleting,
+                onClick = {
+                    deleting = true
+                    errorMsg = null
+                    scope.launch {
+                        CloudAuthClient.deleteAccount(connectedAccount)
+                            .onSuccess { onDeleted() }
+                            .onFailure {
+                                errorMsg = it.message
+                                deleting = false
+                            }
+                    }
+                },
+            ) {
+                Text(if (deleting) "Deleting…" else "Delete Forever")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !deleting, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }

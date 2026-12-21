@@ -115,6 +115,9 @@ class LocalCloudSessionStore(
 internal object AuthSessionUiMemory {
     var cachedAccount by mutableStateOf<ConnectedCloudAccount?>(null)
     var appLanguage by mutableStateOf(AppLanguage.AUTO)
+    var crashReportsEnabled by mutableStateOf(false)
+    var userContinent by mutableStateOf(MintaraContinent.UNSPECIFIED)
+    var onboardingCompleted by mutableStateOf(false)
     var isAuthDialogOpen by mutableStateOf(false)
     var isProSheetOpen by mutableStateOf(false)
     var proSheetInitialTab by mutableStateOf(0) // 0 = Upgrade & Plans, 1 = Visual Usage

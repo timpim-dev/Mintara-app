@@ -37,7 +37,10 @@ class MainActivity : ComponentActivity() {
         ensureRuntimePermissions()
         val deps = AndroidMintaraDepsHolder.get(applicationContext)
         setContent {
-            MintaraApp(deps = deps)
+            MintaraApp(
+                deps = deps,
+                onRequestNotificationPermission = { ensureRuntimePermissions() },
+            )
         }
     }
 
