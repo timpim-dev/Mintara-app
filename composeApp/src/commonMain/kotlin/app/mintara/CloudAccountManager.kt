@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import io.ktor.client.request.delete
 import io.ktor.client.statement.bodyAsText
@@ -164,6 +165,7 @@ sealed interface SessionRefreshOutcome {
     data object OfflineOrUnchanged : SessionRefreshOutcome
 }
 
+@Suppress("TooManyFunctions")
 object CloudAuthClient {
     private val jsonConfig = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -407,6 +409,7 @@ internal fun AccountSummarySettingsCard(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun ConnectedAccountSettingsContent(
     connectedAccount: ConnectedCloudAccount,
@@ -784,6 +787,12 @@ private fun AccountCredentialsForm(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
+    val uriHandler = LocalUriHandler.current
+    TextButton(
+        onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
+    ) {
+        Text("Forgot password? Recover account")
+    }
     formState.errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 }
 

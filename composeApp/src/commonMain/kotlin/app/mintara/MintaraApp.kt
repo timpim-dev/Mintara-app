@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -142,6 +143,7 @@ enum class MintaraDestination(
     SETTINGS("Settings", Icons.Outlined.Settings, "Appearance, local storage, and sync settings"),
 }
 
+@Suppress("LongMethod")
 @Composable
 fun MintaraApp(
     deps: MintaraDependencies,
@@ -1245,6 +1247,7 @@ private fun PrivacyAndTelemetrySettingsCard(
 
 @Composable
 private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Privacy & Google Play Data Safety") },
@@ -1264,6 +1267,30 @@ private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
                     "• Anonymous Crash Reports: Off by default. When enabled, only app version, platform, coarse " +
                         "continent, and redacted error summary are sent.",
                     style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                app.mintara.designsystem.components.MintaraUniformPillButton(
+                    label = "Open Full Privacy Policy",
+                    filled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/privacy") },
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.mintara.designsystem.components.MintaraUniformPillButton(
+                        label = "Recover",
+                        modifier = Modifier.weight(1f),
+                        onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
+                    )
+                    app.mintara.designsystem.components.MintaraUniformPillButton(
+                        label = "Delete",
+                        modifier = Modifier.weight(1f),
+                        onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/delete") },
+                    )
+                }
+                app.mintara.designsystem.components.MintaraUniformPillButton(
+                    label = "Contact Support",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/support") },
                 )
             }
         },

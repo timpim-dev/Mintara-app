@@ -172,6 +172,7 @@ internal fun MintaraOnboardingScreen(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun OnboardingWelcomePage(
     onStart: () -> Unit,
