@@ -68,7 +68,7 @@ import mintara.composeapp.generated.resources.dev_pfp_wix
 import mintara.composeapp.generated.resources.mintara_logo
 import org.jetbrains.compose.resources.painterResource
 
-const val MINTARA_APP_VERSION = "0.8.2-early-access"
+const val MINTARA_APP_VERSION = "1.0.0"
 private const val GITHUB_RELEASES_API = "https://api.github.com/repos/timpim-dev/Mintara-app/releases?per_page=5"
 private const val GITHUB_APP_REPO_URL = "https://github.com/timpim-dev/Mintara-app"
 private const val GITHUB_BACKEND_REPO_URL = "https://github.com/timpim-dev/Mintara-backend"
@@ -232,7 +232,7 @@ private fun AboutAppHeroCard() {
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                MintaraStatusBadge(label = "v$MINTARA_APP_VERSION • Early Access", tone = StatusTone.POSITIVE)
+                MintaraStatusBadge(label = "v$MINTARA_APP_VERSION • Release", tone = StatusTone.POSITIVE)
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
