@@ -19,6 +19,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -160,6 +161,7 @@ internal class RequestRateLimiter(
     }
 }
 
+@Suppress("TooManyFunctions")
 class TenantIsolatedStore(
     private val persistenceFile: File? = null,
 ) {
@@ -182,6 +184,7 @@ class TenantIsolatedStore(
     internal val validTokens = ConcurrentHashMap<String, String>()
     internal val supportTickets = mutableListOf<SupportTicketRecord>()
     internal val crashReports = mutableListOf<AnonymousCrashRecord>()
+    internal val encryptedBackupsByTenant = ConcurrentHashMap<String, EncryptedBackupEnvelope>()
     internal val webSubmissionsByTrackHash = ConcurrentHashMap<String, StoredWebSubmission>()
     internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
 
@@ -218,6 +221,7 @@ class TenantIsolatedStore(
             }
             supportTickets.addAll(snap.supportTickets)
             crashReports.addAll(snap.crashReports)
+            encryptedBackupsByTenant.putAll(snap.encryptedBackups)
         }
     }
 
@@ -242,6 +246,7 @@ class TenantIsolatedStore(
                 webChatMessages = webChatBySubmission.values.flatten(),
                 supportTickets = synchronized(supportTickets) { supportTickets.toList() },
                 crashReports = synchronized(crashReports) { crashReports.toList() },
+                encryptedBackups = encryptedBackupsByTenant.toMap(),
             ),
         )
     }
@@ -380,6 +385,7 @@ class TenantIsolatedStore(
         webSubmissionsByTenant.remove(tenantId)
         submissionIds.forEach(webChatBySubmission::remove)
         tenantSyncData.remove(tenantId)
+        encryptedBackupsByTenant.remove(tenantId)
         seenSyncOps.keys.removeIf { it.startsWith("$tenantId:") }
         persistState()
         return true
@@ -487,6 +493,34 @@ class TenantIsolatedStore(
         }
         return tenantId.takeIf { accountsByTenant[it]?.suspended != true }
     }
+
+    fun saveEncryptedBackup(
+        tenantId: String,
+        ciphertext: String,
+        schemaVersion: Int,
+    ): EncryptedBackupEnvelope? {
+        val acc = accountsByTenant[tenantId] ?: return null
+        val limits = acc.effectiveLimits(globalSettings)
+        val newSize = ciphertext.toByteArray(Charsets.UTF_8).size.toLong()
+        val oldSize = encryptedBackupsByTenant[tenantId]?.sizeBytes ?: 0L
+        val projected = (acc.storageUsedBytes - oldSize + newSize).coerceAtLeast(0L)
+        if (projected > limits.maxStorageBytes) return null
+        val now = System.currentTimeMillis()
+        val env = EncryptedBackupEnvelope(
+            tenantId = tenantId,
+            schemaVersion = schemaVersion,
+            ciphertext = ciphertext,
+            sizeBytes = newSize,
+            updatedAtUtc = now,
+        )
+        encryptedBackupsByTenant[tenantId] = env
+        acc.storageUsedBytes = projected
+        acc.lastActiveUtc = now
+        persistState()
+        return env
+    }
+
+    fun getEncryptedBackup(tenantId: String): EncryptedBackupEnvelope? = encryptedBackupsByTenant[tenantId]
 
     fun applySyncPush(tenantId: String, request: BackendSyncPushRequest): BackendSyncPushResponse {
         val tenantRecords = tenantSyncData.computeIfAbsent(tenantId) { ConcurrentHashMap() }
@@ -651,6 +685,35 @@ private fun io.ktor.server.routing.Route.registerSyncRoutes(store: TenantIsolate
         val entity = store.readTenantEntity(tenantId, key)
             ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Not found"))
         call.respond(HttpStatusCode.OK, entity)
+    }
+    put("/api/v1/sync/encrypted-backup") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@put call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val req = call.receive<EncryptedBackupEnvelope>()
+        if (req.ciphertext.isBlank()) {
+            return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Encrypted payload required"))
+        }
+        val saved = store.saveEncryptedBackup(tenantId, req.ciphertext, req.schemaVersion)
+            ?: return@put call.respond(
+                HttpStatusCode.PayloadTooLarge,
+                mapOf("error" to "Storage quota exceeded. Upgrade to Pro for more storage."),
+            )
+        val summary = store.getAccountSummary(tenantId)
+        call.respond(
+            HttpStatusCode.OK,
+            mapOf(
+                "sizeBytes" to saved.sizeBytes.toString(),
+                "updatedAtUtc" to saved.updatedAtUtc.toString(),
+                "storageUsedBytes" to (summary?.storageUsedBytes ?: saved.sizeBytes).toString(),
+            ),
+        )
+    }
+    get("/api/v1/sync/encrypted-backup") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val env = store.getEncryptedBackup(tenantId)
+            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "No encrypted backup found"))
+        call.respond(HttpStatusCode.OK, env)
     }
 }
 

@@ -183,6 +183,15 @@ data class AnonymousCrashRecord(
 )
 
 @Serializable
+data class EncryptedBackupEnvelope(
+    val tenantId: String = "",
+    val schemaVersion: Int = 1,
+    val ciphertext: String,
+    val sizeBytes: Long = 0L,
+    val updatedAtUtc: Long = 0L,
+)
+
+@Serializable
 internal data class PersistedStoreSnapshot(
     val globalSettings: GlobalServerSettings = GlobalServerSettings(),
     val accounts: List<PersistedAccountRecord> = emptyList(),
@@ -193,6 +202,7 @@ internal data class PersistedStoreSnapshot(
     val webChatMessages: List<StoredWebChatMessage> = emptyList(),
     val supportTickets: List<SupportTicketRecord> = emptyList(),
     val crashReports: List<AnonymousCrashRecord> = emptyList(),
+    val encryptedBackups: Map<String, EncryptedBackupEnvelope> = emptyMap(),
 )
 
 internal object AdminSessionSigner {

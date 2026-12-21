@@ -59,6 +59,7 @@ class LocalCloudSessionStore(
         withContext(Dispatchers.Default) {
             val storedInKeyStore = runCatching {
                 keyStore?.putSecret(TOKEN_ALIAS, account.accessToken)
+                AuthSessionUiMemory.pendingBackupKeyB64?.let { keyStore?.putSecret("mintara.cloud.e2ee_backup_key", it) }
                 keyStore != null
             }.getOrDefault(false)
             val dto = StoredCloudProfileDto(
@@ -129,6 +130,7 @@ internal object AuthSessionUiMemory {
     var email by mutableStateOf("")
     var password by mutableStateOf("")
     var pending2fa by mutableStateOf<CloudAuthOutcome.NeedsEmail2fa?>(null)
+    var pendingBackupKeyB64 by mutableStateOf<String?>(null)
     var otpCode by mutableStateOf("")
     var errorMsg by mutableStateOf<String?>(null)
 

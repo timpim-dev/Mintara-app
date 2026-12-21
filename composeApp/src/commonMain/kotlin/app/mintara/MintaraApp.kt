@@ -194,6 +194,14 @@ fun MintaraApp(
             deps = deps,
             financeState = financeState,
             connectedAccount = connectedAccount,
+            onStorageUpdated = { newUsedBytes ->
+                val cur = connectedAccount ?: return@MintaraBackgroundEventMonitor
+                if (cur.storageUsedBytes != newUsedBytes) {
+                    val updated = cur.copy(storageUsedBytes = newUsedBytes)
+                    connectedAccount = updated
+                    scope.launch { deps.cloudSessionStore.save(activeWs.id, updated) }
+                }
+            },
         )
         val onThemeChange: (MintaraThemeSettings) -> Unit = { updated ->
             scope.launch {
@@ -294,16 +302,45 @@ private fun MintaraModalOverlays(
     }
 }
 
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 @Composable
 private fun MintaraBackgroundEventMonitor(
     workspaceId: String,
     deps: MintaraDependencies,
     financeState: WorkspaceFinanceState,
     connectedAccount: ConnectedCloudAccount?,
+    onStorageUpdated: (Long) -> Unit = {},
 ) {
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
     val notifiedKeys = remember { mutableSetOf<String>() }
+
+    // Auto-restore 100% E2EE workspace backup on fresh install / new device login
+    LaunchedEffect(connectedAccount?.accessToken, workspaceId) {
+        val acc = connectedAccount ?: return@LaunchedEffect
+        val isEmptyLocal = financeState.accounts.isEmpty() &&
+            financeState.transactions.isEmpty() &&
+            commissions.isEmpty()
+        if (isEmptyLocal) {
+            CloudEncryptedBackupClient.restoreEncryptedBackup(acc, deps, workspaceId)
+        }
+    }
+
+    // Auto-backup 100% of workspace encrypted client-side whenever data changes
+    LaunchedEffect(
+        connectedAccount?.accessToken,
+        workspaceId,
+        financeState.accounts.size,
+        financeState.transactions.size,
+        financeState.budgets.size,
+        financeState.scheduledIncomes.size,
+        financeState.subscriptions.size,
+        commissions.size,
+    ) {
+        val acc = connectedAccount ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1_800L)
+        CloudEncryptedBackupClient.uploadEncryptedBackup(acc, deps, workspaceId)
+            .onSuccess { newBytes -> onStorageUpdated(newBytes) }
+    }
 
     // Process due scheduled incomes & budget threshold alerts
     LaunchedEffect(financeState.scheduledIncomes, financeState.budgets, financeState.transactions.size) {

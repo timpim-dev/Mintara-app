@@ -197,6 +197,7 @@ object CloudAuthClient {
         val cleanBase = normalizeHttpsBase(apiBaseUrl)
         require(email.contains("@")) { "Enter a valid email address" }
         require(password.length >= 8) { "Password must be at least 8 characters" }
+        AuthSessionUiMemory.pendingBackupKeyB64 = MintaraE2eeCrypto.deriveBackupKeyBase64(email, password)
 
         val client = createClient()
         try {

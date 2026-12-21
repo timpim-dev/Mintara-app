@@ -127,7 +127,7 @@ internal object PublicPortalPagesHtml {
   <table>
     <thead><tr><th>Category</th><th>When Collected</th><th>What Is Stored</th></tr></thead>
     <tbody>
-      <tr><td><strong>Local Financial Data</strong></td><td>Offline use</td><td>Stored <strong>only on your device</strong> in local SQLite. Never uploaded to Mintara Cloud unless you explicitly export it.</td></tr>
+      <tr><td><strong>Local &amp; E2EE Cloud Backup</strong></td><td>Offline or signed in</td><td>Stored locally in SQLite. If you sign in, your workspace (accounts, ledger, budgets, 3D prints, trades, debts, commissions) is encrypted <strong>client-side</strong> with AES-256-CBC + HMAC-SHA256 before upload — zero-knowledge to the server.</td></tr>
       <tr><td><strong>Optional Cloud Account</strong></td><td>Only if you register/sign in</td><td>Email address, salted PBKDF2-HMAC-SHA256 password hash, plan tier, and your 2FA preference.</td></tr>
       <tr><td><strong>Commissions &amp; Public Links</strong></td><td>Only when you publish a link</td><td>Link title/categories, client-submitted order details, chat messages, and uploaded reference files (magic-byte validated &amp; quarantined).</td></tr>
       <tr><td><strong>Anonymous Crash Reports</strong></td><td><strong>Off by default</strong> (opt-in only)</td><td>App version, platform, redacted error summary, and your selected <strong>coarse continent</strong> (e.g. EU, NA). No GPS, no IP, no email, no ledger data.</td></tr>
@@ -165,7 +165,7 @@ internal object PublicPortalPagesHtml {
     <li><strong>Encryption in transit:</strong> Android enforces HTTPS-only networking (<code>cleartextTrafficPermitted="false"</code>).</li>
     <li><strong>Credential protection:</strong> Passwords are hashed using <code>PBKDF2WithHmacSHA256</code> with per-user random salts and verified with constant-time comparisons.</li>
     <li><strong>On-device protection:</strong> Cloud session tokens are stored in Android Keystore / platform secure storage, and device backups/transfers exclude local databases and files.</li>
-    <li><strong>Server persistence:</strong> Server-side state files are encrypted at rest using <code>AES-256-GCM</code>.</li>
+    <li><strong>Client-side E2EE Backup:</strong> Workspace backups are encrypted on your device using a key derived from your credentials (<code>PBKDF2WithHmacSHA256</code>, 100,000 iterations) + <code>AES-256-CBC</code> + <code>HMAC-SHA256</code>. The server stores only ciphertext and cannot read your financial data.</li>
     <li><strong>Retention:</strong> Cloud account data is retained until you delete your account. Upon deletion, your account, tokens, request links, submissions, and chat messages are removed immediately.</li>
   </ul>
 </div>
