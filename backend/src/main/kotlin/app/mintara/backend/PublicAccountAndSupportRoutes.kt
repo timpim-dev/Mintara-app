@@ -5,7 +5,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -150,11 +152,19 @@ internal fun Route.registerPublicAccountAndSupportRoutes(
     registerSupportAndTelemetryRoutes(store, config, mailer, publicRateLimiter)
 }
 
+private suspend fun respondPortalHtml(call: ApplicationCall, html: String) {
+    call.response.header(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    )
+    call.respondText(html, ContentType.Text.Html)
+}
+
 private fun Route.registerPublicHtmlPages() {
-    get("/privacy") { call.respondText(PublicPortalPagesHtml.renderPrivacyPolicy(), ContentType.Text.Html) }
-    get("/account/delete") { call.respondText(PublicPortalPagesHtml.renderAccountDelete(), ContentType.Text.Html) }
-    get("/account/recover") { call.respondText(PublicPortalPagesHtml.renderAccountRecover(), ContentType.Text.Html) }
-    get("/support") { call.respondText(PublicPortalPagesHtml.renderSupport(), ContentType.Text.Html) }
+    get("/privacy") { respondPortalHtml(call, PublicPortalPagesHtml.renderPrivacyPolicy()) }
+    get("/account/delete") { respondPortalHtml(call, PublicPortalPagesHtml.renderAccountDelete()) }
+    get("/account/recover") { respondPortalHtml(call, PublicPortalPagesHtml.renderAccountRecover()) }
+    get("/support") { respondPortalHtml(call, PublicPortalPagesHtml.renderSupport()) }
 }
 
 private fun Route.registerAccountRecoveryAndDeleteRoutes(
