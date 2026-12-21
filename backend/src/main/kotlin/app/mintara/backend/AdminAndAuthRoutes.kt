@@ -15,7 +15,13 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+
+@Serializable
+data class AdminResetPasswordRequest(
+    val newPassword: String,
+)
 
 private const val ADMIN_COOKIE_NAME = "mintara_admin_session"
 private const val ADMIN_SESSION_HEADER = "X-Admin-Session"
@@ -300,7 +306,7 @@ private fun Route.registerAdminAuthEndpoints(
     }
 }
 
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun Route.registerAdminManagementEndpoints(
     store: TenantIsolatedStore,
     config: BackendConfig,
@@ -352,6 +358,45 @@ private fun Route.registerAdminManagementEndpoints(
         val updated = store.adminUpdateAccount(tenantId, req)
             ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, updated)
+    }
+
+    post("/api/v1/admin/accounts/{tenantId}/reset-password") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        val req = call.receive<AdminResetPasswordRequest>()
+        if (req.newPassword.length < 8) {
+            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Password must be at least 8 characters"))
+        }
+        if (!store.resetPasswordForTenant(tenantId, req.newPassword)) {
+            return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.OK, mapOf("status" to "password_reset"))
+    }
+
+    post("/api/v1/admin/accounts/{tenantId}/revoke-sessions") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        if (store.getAccountSummary(tenantId) == null) {
+            return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        store.validTokens.entries.removeIf { it.value.substringBefore('|') == tenantId }
+        store.persistState()
+        call.respond(HttpStatusCode.OK, mapOf("status" to "sessions_revoked"))
+    }
+
+    delete("/api/v1/admin/accounts/{tenantId}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        if (!store.deleteTenant(tenantId)) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.NoContent)
     }
 
     get("/api/v1/admin/support") {

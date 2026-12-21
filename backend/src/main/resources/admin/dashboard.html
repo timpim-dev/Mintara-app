@@ -308,6 +308,16 @@
     <label><input id="emImg" type="checkbox"/> Images</label>
     <label><input id="emSusp" type="checkbox"/> Suspend</label>
   </div>
+  <div class="subbox" style="margin-top:12px">
+    <h4>Security Actions</h4>
+    <div class="field"><label>Reset User Password (8+ chars)</label><input id="emNewPass" type="password" placeholder="New temporary password"/></div>
+    <div class="row" style="gap:8px">
+      <button class="btn sec" style="height:34px;flex:1" onclick="adminResetPass()">Reset Password</button>
+      <button class="btn sec" style="height:34px;flex:1" onclick="adminRevokeSessions()">Force Sign-Out</button>
+    </div>
+    <button class="btn" style="width:100%;margin-top:8px;background:#ffb4ab;color:#5c110d" onclick="adminDeleteAcc()">Delete Account Forever</button>
+    <div id="emSecMsg" class="okmsg" style="margin-top:6px"></div>
+  </div>
   <div class="row" style="justify-content:flex-end;margin-top:12px">
     <button class="btn sec" onclick="closeModal('editModal')">Cancel</button>
     <button class="btn sec" onclick="saveEdit(true)">Clear Overrides</button>
@@ -432,7 +442,28 @@ function renderAccounts(){
     '<td>'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'</td>'+
     '<td>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+' links • '+a.totalCommissionsCount+' comm</td>'+
     '<td>'+a.effectiveLimits.maxMessageChars+'ch • AI:'+(a.effectiveLimits.aiTradeEstimationEnabled?'ON':'OFF')+'</td>'+
-    '<td><button class="btn sec" style="height:32px;padding:0 12px" onclick="openEdit(\''+a.tenantId+'\')">Edit</button></td></tr>').join('')||'<tr><td colspan="6" style="color:var(--mut)">No accounts.</td></tr>';
+    '<td><div class="row" style="gap:6px"><button class="btn sec" style="height:32px;padding:0 12px" onclick="openEdit(\''+a.tenantId+'\')">Edit</button>'+
+    '<button class="btn sec" style="height:32px;padding:0 12px" onclick="quickSuspend(\''+a.tenantId+'\','+(!a.suspended)+')">'+(a.suspended?'Unsuspend':'Suspend')+'</button></div></td></tr>').join('')||'<tr><td colspan="6" style="color:var(--mut)">No accounts.</td></tr>';
+}
+async function quickSuspend(id,susp){
+  await api('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({suspended:susp})});
+  loadAll();
+}
+async function adminResetPass(){
+  emSecMsg.textContent='';
+  const r=await api('/api/v1/admin/accounts/'+emId.value+'/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({newPassword:emNewPass.value})});
+  const d=await r.json().catch(()=>({}));
+  emSecMsg.textContent=r.ok?'Password reset & active sessions revoked.':(d.error||'Failed');
+  emNewPass.value='';
+}
+async function adminRevokeSessions(){
+  const r=await api('/api/v1/admin/accounts/'+emId.value+'/revoke-sessions',{method:'POST'});
+  emSecMsg.textContent=r.ok?'All active sessions revoked.':'Failed';
+}
+async function adminDeleteAcc(){
+  if(!confirm('Permanently delete this account and all its cloud data?'))return;
+  const r=await api('/api/v1/admin/accounts/'+emId.value,{method:'DELETE'});
+  if(r.ok){closeModal('editModal');loadAll();}
 }
 function renderSupport(){
   supBody.innerHTML=tickets.map(t=>'<tr><td><b>'+t.id+'</b></td><td>'+t.email+'</td><td><b>'+t.subject+'</b><div style="font-size:12px;color:var(--mut)">'+t.message+'</div></td>'+
