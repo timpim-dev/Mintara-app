@@ -95,7 +95,14 @@ internal object StoreDiskCodec {
 
     fun load(file: File?, env: Map<String, String> = System.getenv()): PersistedStoreSnapshot? {
         if (file == null || !file.isFile) return null
-        val parts = file.readText(Charsets.UTF_8).split(':', limit = 3)
+        val raw = file.readText(Charsets.UTF_8).trim()
+        if (raw.isEmpty()) return null
+        if (raw.startsWith("{")) {
+            val migrated = json.decodeFromString<PersistedStoreSnapshot>(raw)
+            save(file, Any(), migrated, env)
+            return migrated
+        }
+        val parts = raw.split(':', limit = 3)
         require(parts.size == 3 && parts[0] == ENCRYPTED_PREFIX) { "Encrypted state file required" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(
