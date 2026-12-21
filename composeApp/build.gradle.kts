@@ -68,13 +68,26 @@ android {
         applicationId = "app.mintara"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "0.1.0-beta.1"
+        versionCode = 3
+        versionName = "0.8.2-early-access"
     }
 
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("MINTARA_KEYSTORE_FILE")?.trim().orEmpty()
+            val storeFileObj = if (keystorePath.isNotEmpty()) file(keystorePath) else null
+            if (storeFileObj != null && storeFileObj.isFile) {
+                storeFile = storeFileObj
+                storePassword = System.getenv("MINTARA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MINTARA_KEY_ALIAS")
+                keyPassword = System.getenv("MINTARA_KEY_PASSWORD")
+            }
         }
     }
 
@@ -86,7 +99,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Production signing must be configured by the release pipeline (for example Play App Signing).
+            if (signingConfigs.getByName("release").storeFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // Deliberately do not fall back to the debug keystore.
         }
     }
