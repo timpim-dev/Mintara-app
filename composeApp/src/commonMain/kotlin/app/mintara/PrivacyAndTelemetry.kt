@@ -61,6 +61,27 @@ internal object PrivacyPreferencesStore {
     }
 }
 
+internal object GitHubStarPromptStore {
+    private const val KEY_DISMISSED_FOREVER = "mintara.github_star.dismissed_forever"
+    private const val KEY_LAST_PROMPT_UTC = "mintara.github_star.last_prompt_utc"
+    private const val THIRTY_DAYS_MS = 30L * 24L * 60L * 60L * 1000L
+
+    fun shouldShow(keyStore: SecureKeyStore?, nowUtc: Long): Boolean {
+        if (keyStore == null) return false
+        if (keyStore.getSecret(KEY_DISMISSED_FOREVER) == "true") return false
+        val last = keyStore.getSecret(KEY_LAST_PROMPT_UTC)?.toLongOrNull() ?: 0L
+        return last == 0L || (nowUtc - last) >= THIRTY_DAYS_MS
+    }
+
+    fun snooze30Days(keyStore: SecureKeyStore?, nowUtc: Long) {
+        runCatching { keyStore?.putSecret(KEY_LAST_PROMPT_UTC, nowUtc.toString()) }
+    }
+
+    fun dismissForever(keyStore: SecureKeyStore?) {
+        runCatching { keyStore?.putSecret(KEY_DISMISSED_FOREVER, "true") }
+    }
+}
+
 internal object AnonymousCrashReporter {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 

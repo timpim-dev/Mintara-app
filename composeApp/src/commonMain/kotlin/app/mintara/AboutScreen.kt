@@ -69,6 +69,10 @@ import mintara.composeapp.generated.resources.mintara_logo
 import org.jetbrains.compose.resources.painterResource
 
 const val MINTARA_APP_VERSION = "1.0.0"
+const val GITHUB_BUG_REPORT_URL =
+    "https://github.com/timpim-dev/Mintara-app/issues/new?labels=bug&title=%5BBug%5D%20"
+const val GITHUB_FEATURE_REQUEST_URL =
+    "https://github.com/timpim-dev/Mintara-app/issues/new?labels=enhancement&title=%5BFeature%5D%20"
 private const val GITHUB_RELEASES_API = "https://api.github.com/repos/timpim-dev/Mintara-app/releases?per_page=5"
 private const val GITHUB_APP_REPO_URL = "https://github.com/timpim-dev/Mintara-app"
 private const val GITHUB_BACKEND_REPO_URL = "https://github.com/timpim-dev/Mintara-backend"
@@ -362,6 +366,20 @@ private fun DeveloperProfileCard(onOpenUrl: (String) -> Unit) {
                 subtitle = "github.com/timpim-dev/Mintara-backend",
                 position = GroupPosition.BOTTOM,
                 onClick = { onOpenUrl(GITHUB_BACKEND_REPO_URL) },
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MintaraUniformPillButton(
+                label = "Report a Bug",
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenUrl(GITHUB_BUG_REPORT_URL) },
+            )
+            MintaraUniformPillButton(
+                label = "Request Feature",
+                filled = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenUrl(GITHUB_FEATURE_REQUEST_URL) },
             )
         }
     }

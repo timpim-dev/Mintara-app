@@ -113,4 +113,29 @@ Mintara enforces a **strict single-backend invariant**: stay **Local-Only** fore
 
 ## Developer
 
+## Participating & Contributing
+
+We welcome bug reports, feature ideas, translations, and pull requests!
+
+### Ways to Participate
+- **Star the repository** if Mintara helps you: [timpim-dev/Mintara-app](https://github.com/timpim-dev/Mintara-app)
+- **Report a Bug:** [Open a Bug Report](https://github.com/timpim-dev/Mintara-app/issues/new?labels=bug&title=%5BBug%5D%20) — include your Android/iOS version, Mintara version (`Settings → About Mintara`), and steps to reproduce.
+- **Request a Feature:** [Open a Feature Request](https://github.com/timpim-dev/Mintara-app/issues/new?labels=enhancement&title=%5BFeature%5D%20) — describe the workflow you want and why it helps.
+- **Add or Improve Translations:** Edit [`MintaraLocalization.kt`](composeApp/src/commonMain/kotlin/app/mintara/MintaraLocalization.kt) to add or refine languages.
+- **Direct Support:** [cloud-minitra.felixx.dev/support](https://cloud-minitra.felixx.dev/support)
+
+### Submitting Code (Pull Requests)
+1. Fork the repository and create a feature branch from `main` (e.g., `git checkout -b feat/my-improvement`).
+2. Keep Mintara **privacy-first**: never add ad SDKs, third-party trackers, or unconsented telemetry.
+3. Never commit API keys, `.env` files, or `.jks` keystores.
+4. Run all verification checks before opening a PR:
+   ```bash
+   ./gradlew detekt :shared:data:jvmTest :backend:test :composeApp:assembleDebug --no-daemon
+   ./scripts/check-secrets.sh
+   git diff --check
+   ```
+5. Open a Pull Request describing what changed and how you tested it.
+
+---
+
 Created by **7_starred_wix** • Backend &amp; Self-Hosting repo: [timpim-dev/Mintara-backend](https://github.com/timpim-dev/Mintara-backend)

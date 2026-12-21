@@ -272,6 +272,9 @@ fun MintaraApp(
             connectedAccount = connectedAccount,
             onAccountChange = onAccountChange,
         )
+        if (AuthSessionUiMemory.onboardingCompleted) {
+            GitHubStarPromptHost(keyStore = deps.keyStore)
+        }
         }
     }
 }
@@ -1174,6 +1177,9 @@ private fun SettingsShellScreen(
             )
         }
         item {
+            FeedbackAndBugsSettingsCard()
+        }
+        item {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.PlayCircleOutline,
                 title = "Replay Welcome Intro",
@@ -1280,6 +1286,103 @@ private fun PrivacyAndTelemetrySettingsCard(
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
+}
+
+@Composable
+private fun FeedbackAndBugsSettingsCard() {
+    val uriHandler = LocalUriHandler.current
+    MintaraCard {
+        Text(
+            text = "Feedback, Bugs & Features",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+            text = "Found a bug or have an idea? Open a GitHub issue or star Mintara to support development.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            app.mintara.designsystem.components.MintaraUniformPillButton(
+                label = "Report Bug",
+                modifier = Modifier.weight(1f),
+                onClick = { uriHandler.openUri(GITHUB_BUG_REPORT_URL) },
+            )
+            app.mintara.designsystem.components.MintaraUniformPillButton(
+                label = "Request Feature",
+                filled = true,
+                modifier = Modifier.weight(1f),
+                onClick = { uriHandler.openUri(GITHUB_FEATURE_REQUEST_URL) },
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        app.mintara.designsystem.components.MintaraUniformPillButton(
+            label = "Star Mintara on GitHub ★",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { uriHandler.openUri("https://github.com/timpim-dev/Mintara-app") },
+        )
+    }
+}
+
+@Composable
+private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?) {
+    val uriHandler = LocalUriHandler.current
+    var showPrompt by remember(keyStore) {
+        mutableStateOf(GitHubStarPromptStore.shouldShow(keyStore, MintaraClock.nowEpochMillis()))
+    }
+    if (!showPrompt) return
+    AlertDialog(
+        onDismissRequest = {
+            GitHubStarPromptStore.snooze30Days(keyStore, MintaraClock.nowEpochMillis())
+            showPrompt = false
+        },
+        title = { Text("Enjoying Mintara? ★") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Mintara is free, open-source, and privacy-first. Starring the repository on GitHub " +
+                        "helps others discover it and supports future updates!",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                app.mintara.designsystem.components.MintaraUniformPillButton(
+                    label = "Star on GitHub ★",
+                    filled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        GitHubStarPromptStore.dismissForever(keyStore)
+                        showPrompt = false
+                        uriHandler.openUri("https://github.com/timpim-dev/Mintara-app")
+                    },
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.mintara.designsystem.components.MintaraUniformPillButton(
+                        label = "Already Done",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            GitHubStarPromptStore.dismissForever(keyStore)
+                            showPrompt = false
+                        },
+                    )
+                    app.mintara.designsystem.components.MintaraUniformPillButton(
+                        label = "Don't Remind",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            GitHubStarPromptStore.dismissForever(keyStore)
+                            showPrompt = false
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    GitHubStarPromptStore.snooze30Days(keyStore, MintaraClock.nowEpochMillis())
+                    showPrompt = false
+                },
+            ) { Text("Remind in 30 days") }
+        },
+    )
 }
 
 @Composable
