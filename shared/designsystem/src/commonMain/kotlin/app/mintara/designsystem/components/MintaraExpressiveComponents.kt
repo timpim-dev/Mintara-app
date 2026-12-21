@@ -701,6 +701,7 @@ fun MintaraWavyLinearIndicator(
                 val endX = (size.width - pad).coerceAtLeast(startX + 1f)
                 val span = endX - startX
                 val cy = size.height / 2f
+                val wavePath = Path()
 
                 onDrawBehind {
                     val p = animatedProgress.coerceIn(0f, 1f)
@@ -715,7 +716,7 @@ fun MintaraWavyLinearIndicator(
                     } else {
                         val activeEndX = startX + span * p
                         if (p > 0.01f) {
-                            val wavePath = Path()
+                            wavePath.reset()
                             val steps = ((activeEndX - startX) / 2.5f).toInt().coerceAtLeast(8)
                             val phase = phaseState.value
                             for (i in 0..steps) {
@@ -798,6 +799,7 @@ fun MintaraWavyCircularIndicator(
                     val cx = this.size.width / 2f
                     val cy = this.size.height / 2f
                     val baseR = (minOf(cx, cy) - strokePx - 4.dp.toPx()).coerceAtLeast(10f)
+                    val wavePath = Path()
 
                     onDrawBehind {
                         val p = animatedProgress.coerceIn(0f, 1f)
@@ -812,7 +814,7 @@ fun MintaraWavyCircularIndicator(
                             val startRad = (-PI / 2.0).toFloat()
                             val sweepRad = (2.0 * PI * p).toFloat()
                             if (p > 0.02f) {
-                                val wavePath = Path()
+                                wavePath.reset()
                                 val steps = (96 * p).toInt().coerceAtLeast(16)
                                 for (i in 0..steps) {
                                     val frac = i.toFloat() / steps.toFloat()

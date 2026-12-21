@@ -628,7 +628,7 @@ private fun DashboardScreen(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
+        item(key = "top_bar", contentType = "top_bar") {
             DashboardTopBrandBar(
                 privacyMode = privacyMode,
                 isSignedIn = connectedAccount != null,
@@ -639,7 +639,7 @@ private fun DashboardScreen(
                 onOpenSettings = { onNavigate(MintaraDestination.SETTINGS) },
             )
         }
-        item {
+        item(key = "hero_balance", contentType = "hero_balance") {
             DashboardHeroBalanceCard(
                 accountCount = state.accounts.size,
                 balancesByCurrency = balancesByCurrency,
@@ -647,7 +647,7 @@ private fun DashboardScreen(
                 onClick = { onNavigate(MintaraDestination.MONEY) },
             )
         }
-        item {
+        item(key = "spent_and_entries", contentType = "spent_and_entries") {
             val str = LocalStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -673,7 +673,7 @@ private fun DashboardScreen(
                 )
             }
         }
-        item {
+        item(key = "quick_bento", contentType = "quick_bento") {
             DashboardQuickBentoRow(
                 budgetsCount = state.budgets.size,
                 subscriptionsCount = state.subscriptions.size,
@@ -681,13 +681,13 @@ private fun DashboardScreen(
                 onNavigate = onNavigate,
             )
         }
-        item {
+        item(key = "activity_pulse", contentType = "activity_pulse") {
             DashboardActivityPulseCard(
                 transactions = state.transactions,
                 onOpenMoney = { onNavigate(MintaraDestination.MONEY) },
             )
         }
-        item {
+        item(key = "open_ledger_cta", contentType = "open_ledger_cta") {
             val str = LocalStrings.current
             MintaraExpressiveCtaButton(
                 label = if (state.accounts.isEmpty()) str.addFirstAccountCta else str.openLedgerCta,
