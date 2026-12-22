@@ -34,13 +34,32 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         AndroidNotificationBridge.init(applicationContext)
+        AndroidFileExporterBridge.appContext = applicationContext
         ensureRuntimePermissions()
         val deps = AndroidMintaraDepsHolder.get(applicationContext)
+        installOptInCrashHandler(deps)
         setContent {
             MintaraApp(
                 deps = deps,
                 onRequestNotificationPermission = { ensureRuntimePermissions() },
             )
+        }
+    }
+
+    private fun installOptInCrashHandler(deps: MintaraDependencies) {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                if (AuthSessionUiMemory.crashReportsEnabled) {
+                    val topFrame = throwable.stackTrace
+                        .firstOrNull { it.className.startsWith("app.mintara") }
+                        ?.let { "${it.className.substringAfterLast('.')}:${it.lineNumber}" }
+                        ?: "unknown"
+                    val summary = "${throwable::class.simpleName ?: "Exception"} at $topFrame"
+                    PrivacyPreferencesStore.savePendingCrashSummary(deps.keyStore, summary)
+                }
+            }
+            previous?.uncaughtException(thread, throwable)
         }
     }
 

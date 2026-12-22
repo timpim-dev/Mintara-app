@@ -59,7 +59,9 @@ class LocalCloudSessionStore(
         withContext(Dispatchers.Default) {
             val storedInKeyStore = runCatching {
                 keyStore?.putSecret(TOKEN_ALIAS, account.accessToken)
-                AuthSessionUiMemory.pendingBackupKeyB64?.let { keyStore?.putSecret("mintara.cloud.e2ee_backup_key", it) }
+                AuthSessionUiMemory.syncPassphrase.takeIf { it.length >= 8 }?.let {
+                    keyStore?.putSecret(CloudEncryptedBackupClient.SYNC_PASSPHRASE_ALIAS, it)
+                }
                 keyStore != null
             }.getOrDefault(false)
             val dto = StoredCloudProfileDto(
@@ -89,8 +91,13 @@ class LocalCloudSessionStore(
 
     suspend fun clear(workspaceId: String) {
         AuthSessionUiMemory.cachedAccount = null
+        AuthSessionUiMemory.pendingBackupKeyB64 = null
+        AuthSessionUiMemory.syncPassphrase = ""
+        AuthSessionUiMemory.password = ""
         withContext(Dispatchers.Default) {
             runCatching { keyStore?.deleteSecret(TOKEN_ALIAS) }
+            runCatching { keyStore?.deleteSecret("mintara.cloud.e2ee_backup_key") }
+            runCatching { keyStore?.deleteSecret(CloudEncryptedBackupClient.SYNC_PASSPHRASE_ALIAS) }
             database.mintaraQueries.upsertBackendConnection(
                 workspace_id = workspaceId,
                 mode = BackendMode.LOCAL_ONLY.name,
@@ -131,6 +138,7 @@ internal object AuthSessionUiMemory {
     var password by mutableStateOf("")
     var pending2fa by mutableStateOf<CloudAuthOutcome.NeedsEmail2fa?>(null)
     var pendingBackupKeyB64 by mutableStateOf<String?>(null)
+    var syncPassphrase by mutableStateOf("")
     var otpCode by mutableStateOf("")
     var errorMsg by mutableStateOf<String?>(null)
 

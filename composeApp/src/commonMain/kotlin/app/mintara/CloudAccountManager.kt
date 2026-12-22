@@ -197,7 +197,6 @@ object CloudAuthClient {
         val cleanBase = normalizeHttpsBase(apiBaseUrl)
         require(email.contains("@")) { "Enter a valid email address" }
         require(password.length >= 8) { "Password must be at least 8 characters" }
-        AuthSessionUiMemory.pendingBackupKeyB64 = MintaraE2eeCrypto.deriveBackupKeyBase64(email, password)
 
         val client = createClient()
         try {
@@ -788,6 +787,16 @@ private fun AccountCredentialsForm(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
+    OutlinedTextField(
+        value = AuthSessionUiMemory.syncPassphrase,
+        onValueChange = { AuthSessionUiMemory.syncPassphrase = it },
+        label = { Text("E2EE Sync Passphrase (8+ chars, never sent to server)") },
+        supportingText = {
+            Text("Separate from your login password. Required to encrypt/decrypt cloud backups — the server cannot recover it.")
+        },
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+    )
     val uriHandler = LocalUriHandler.current
     TextButton(
         onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
@@ -912,6 +921,20 @@ private fun EditConnectedAccountDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                var localPassphrase by remember { mutableStateOf(AuthSessionUiMemory.syncPassphrase) }
+                OutlinedTextField(
+                    value = localPassphrase,
+                    onValueChange = {
+                        localPassphrase = it
+                        AuthSessionUiMemory.syncPassphrase = it
+                    },
+                    label = { Text("E2EE Sync Passphrase (8+ chars, local only)") },
+                    supportingText = {
+                        Text("Never sent to the server. Required for encrypted cloud backups.")
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 MintaraUniformPillButton(
                     label = if (connectedAccount.alwaysRequireLogin2fa) "2FA Every Login: ON" else "2FA Every Login: OFF",
                     filled = connectedAccount.alwaysRequireLogin2fa,
@@ -935,7 +958,7 @@ private fun EditConnectedAccountDialog(
                     },
                 )
                 MintaraUniformPillButton(
-                    label = "Export Account Data (JSON)",
+                    label = "Export Account Data (JSON File)",
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         if (busy) return@MintaraUniformPillButton
@@ -944,8 +967,13 @@ private fun EditConnectedAccountDialog(
                         scope.launch {
                             CloudAuthClient.exportAccountData(connectedAccount)
                                 .onSuccess { jsonText ->
+                                    val fname = "mintara-cloud-export-${app.mintara.core.time.MintaraClock.nowEpochMillis()}.json"
+                                    val saved = MintaraFileExporter.exportJsonFile(fname, jsonText)
                                     clipboard.setText(AnnotatedString(jsonText))
-                                    statusMsg = "Exported JSON copied to clipboard."
+                                    statusMsg = saved.fold(
+                                        onSuccess = { path -> "Exported JSON saved to $path (also copied)." },
+                                        onFailure = { "Copied to clipboard (file save unavailable: ${it.message})." },
+                                    )
                                 }
                                 .onFailure { statusMsg = it.message }
                             busy = false

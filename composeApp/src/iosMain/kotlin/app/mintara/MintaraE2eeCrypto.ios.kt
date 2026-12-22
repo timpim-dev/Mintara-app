@@ -29,20 +29,26 @@ import platform.Security.errSecSuccess
 import platform.Security.kSecRandomDefault
 import platform.posix.size_tVar
 
+@Suppress("TooManyFunctions")
 @OptIn(ExperimentalForeignApi::class, ExperimentalEncodingApi::class)
 actual object MintaraE2eeCrypto {
-    private const val PREFIX = "e2ee-v1"
+    private const val PREFIX_V1 = "e2ee-v1"
+    private const val PREFIX_V2 = "e2ee-v2"
     private const val PBKDF2_ITERS = 100_000u
 
     actual fun deriveBackupKeyBase64(email: String, password: String): String {
         val salt = "mintara-e2ee-v1:${email.trim().lowercase()}".encodeToByteArray()
-        val passBytes = password.encodeToByteArray()
+        return Base64.encode(deriveRawKey(password, salt))
+    }
+
+    private fun deriveRawKey(passphrase: String, salt: ByteArray): ByteArray {
+        val passBytes = passphrase.encodeToByteArray()
         val derived = ByteArray(32)
         val status = derived.usePinned { outPin ->
             salt.usePinned { saltPin ->
                 CCKeyDerivationPBKDF(
                     kCCPBKDF2,
-                    password,
+                    passphrase,
                     passBytes.size.toULong(),
                     saltPin.addressOf(0).reinterpret(),
                     salt.size.toULong(),
@@ -54,32 +60,67 @@ actual object MintaraE2eeCrypto {
             }
         }
         require(status == kCCSuccess) { "PBKDF2 failed ($status)" }
-        return Base64.encode(derived)
+        return derived
+    }
+
+    actual fun encryptWithPassphraseUtf8(plaintext: String, passphrase: String): String {
+        require(passphrase.length >= 8) { "Sync passphrase must be at least 8 characters" }
+        val salt = randomBytes(16)
+        val masterKey = deriveRawKey(passphrase, salt)
+        val (encKey, macKey) = splitKeys(masterKey)
+        val iv = randomBytes(16)
+        val ct = aesCbc(kCCEncrypt, encKey, iv, plaintext.encodeToByteArray())
+        val mac = computeMac(macKey, salt + iv + ct)
+        return listOf(PREFIX_V2, Base64.encode(salt), Base64.encode(iv), Base64.encode(mac), Base64.encode(ct))
+            .joinToString(":")
+    }
+
+    actual fun decryptWithPassphraseUtf8(envelope: String, passphrase: String, legacyEmail: String?): String {
+        if (envelope.startsWith("$PREFIX_V2:")) {
+            val parts = envelope.split(':', limit = 5)
+            require(parts.size == 5 && parts[0] == PREFIX_V2) { "Unsupported v2 backup envelope format" }
+            val salt = Base64.decode(parts[1])
+            val iv = Base64.decode(parts[2])
+            val expectedMac = Base64.decode(parts[3])
+            val ct = Base64.decode(parts[4])
+            val masterKey = deriveRawKey(passphrase, salt)
+            val (encKey, macKey) = splitKeys(masterKey)
+            val actualMac = computeMac(macKey, salt + iv + ct)
+            require(constantTimeEquals(actualMac, expectedMac)) { "Backup authentication failed" }
+            return aesCbc(kCCDecrypt, encKey, iv, ct).decodeToString()
+        }
+        val legacyKey = deriveBackupKeyBase64(legacyEmail.orEmpty(), passphrase)
+        return decryptUtf8(envelope, legacyKey)
     }
 
     actual fun encryptUtf8(plaintext: String, keyBase64: String): String {
         val masterKey = Base64.decode(keyBase64)
         val (encKey, macKey) = splitKeys(masterKey)
-        val iv = ByteArray(16)
-        val rng = iv.usePinned { SecRandomCopyBytes(kSecRandomDefault, 16u, it.addressOf(0)) }
-        require(rng == errSecSuccess) { "SecRandomCopyBytes failed" }
+        val iv = randomBytes(16)
         val plainBytes = plaintext.encodeToByteArray()
         val ct = aesCbc(kCCEncrypt, encKey, iv, plainBytes)
-        val mac = computeMac(macKey, iv, ct)
-        return listOf(PREFIX, Base64.encode(iv), Base64.encode(mac), Base64.encode(ct)).joinToString(":")
+        val mac = computeMac(macKey, iv + ct)
+        return listOf(PREFIX_V1, Base64.encode(iv), Base64.encode(mac), Base64.encode(ct)).joinToString(":")
     }
 
     actual fun decryptUtf8(envelope: String, keyBase64: String): String {
         val parts = envelope.split(':', limit = 4)
-        require(parts.size == 4 && parts[0] == PREFIX) { "Unsupported backup envelope format" }
+        require(parts.size == 4 && parts[0] == PREFIX_V1) { "Unsupported backup envelope format" }
         val masterKey = Base64.decode(keyBase64)
         val (encKey, macKey) = splitKeys(masterKey)
         val iv = Base64.decode(parts[1])
         val expectedMac = Base64.decode(parts[2])
         val ct = Base64.decode(parts[3])
-        val actualMac = computeMac(macKey, iv, ct)
+        val actualMac = computeMac(macKey, iv + ct)
         require(constantTimeEquals(actualMac, expectedMac)) { "Backup authentication failed" }
         return aesCbc(kCCDecrypt, encKey, iv, ct).decodeToString()
+    }
+
+    private fun randomBytes(size: Int): ByteArray {
+        val out = ByteArray(size)
+        val rng = out.usePinned { SecRandomCopyBytes(kSecRandomDefault, size.toULong(), it.addressOf(0)) }
+        require(rng == errSecSuccess) { "SecRandomCopyBytes failed" }
+        return out
     }
 
     private fun splitKeys(masterKey: ByteArray): Pair<ByteArray, ByteArray> {
@@ -92,8 +133,7 @@ actual object MintaraE2eeCrypto {
         return digest.copyOfRange(0, 32) to digest.copyOfRange(32, 64)
     }
 
-    private fun computeMac(macKey: ByteArray, iv: ByteArray, ct: ByteArray): ByteArray {
-        val input = iv + ct
+    private fun computeMac(macKey: ByteArray, input: ByteArray): ByteArray {
         val out = ByteArray(CC_SHA256_DIGEST_LENGTH)
         macKey.usePinned { kPin ->
             input.usePinned { inPin ->

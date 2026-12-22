@@ -111,6 +111,9 @@ services:
       MINTARA_STRICT_ADMIN_DOMAIN: ${MINTARA_STRICT_ADMIN_DOMAIN:-false}
       MINTARA_REQUIRE_EMAIL_2FA: ${MINTARA_REQUIRE_EMAIL_2FA:-true}
       MINTARA_ADMIN_EMAIL: ${MINTARA_ADMIN_EMAIL:-}
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+      MINTARA_ALLOW_UNSCANNED_QUARANTINE: ${MINTARA_ALLOW_UNSCANNED_QUARANTINE:-false}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -131,6 +134,13 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
+    networks:
+      - mintara_internal
+
+  clamav:
+    image: clamav/clamav-debian:stable
+    profiles: ["clamav"]
+    restart: unless-stopped
     networks:
       - mintara_internal
 

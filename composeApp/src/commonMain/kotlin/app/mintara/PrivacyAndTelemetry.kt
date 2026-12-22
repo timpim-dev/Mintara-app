@@ -34,6 +34,7 @@ internal object PrivacyPreferencesStore {
     private const val KEY_CRASH_OPT_IN = "mintara.privacy.crash_reports_opt_in"
     private const val KEY_CONTINENT = "mintara.privacy.continent"
     private const val KEY_ONBOARDING_DONE = "mintara.onboarding.completed"
+    private const val KEY_PENDING_CRASH = "mintara.privacy.pending_crash_summary"
 
     fun loadIntoMemory(keyStore: SecureKeyStore?) {
         if (keyStore == null) return
@@ -48,6 +49,26 @@ internal object PrivacyPreferencesStore {
     fun setCrashReportsEnabled(keyStore: SecureKeyStore?, enabled: Boolean) {
         AuthSessionUiMemory.crashReportsEnabled = enabled
         runCatching { keyStore?.putSecret(KEY_CRASH_OPT_IN, enabled.toString()) }
+        if (!enabled) {
+            runCatching { keyStore?.deleteSecret(KEY_PENDING_CRASH) }
+        }
+    }
+
+    fun savePendingCrashSummary(keyStore: SecureKeyStore?, summary: String) {
+        if (!AuthSessionUiMemory.crashReportsEnabled) return
+        val sanitized = summary.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
+        if (sanitized.isNotEmpty()) {
+            runCatching { keyStore?.putSecret(KEY_PENDING_CRASH, sanitized) }
+        }
+    }
+
+    fun consumePendingCrashSummary(keyStore: SecureKeyStore?): String? {
+        if (keyStore == null) return null
+        val pending = runCatching { keyStore.getSecret(KEY_PENDING_CRASH) }.getOrNull()
+        if (!pending.isNullOrBlank()) {
+            runCatching { keyStore.deleteSecret(KEY_PENDING_CRASH) }
+        }
+        return pending?.takeIf { it.isNotBlank() }
     }
 
     fun setContinent(keyStore: SecureKeyStore?, continent: MintaraContinent) {

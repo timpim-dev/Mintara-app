@@ -317,6 +317,19 @@ private fun MintaraBackgroundEventMonitor(
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
     val notifiedKeys = remember { mutableSetOf<String>() }
 
+    // Flush any pending opt-in crash summary captured during the previous run
+    LaunchedEffect(deps.keyStore, AuthSessionUiMemory.crashReportsEnabled) {
+        if (!AuthSessionUiMemory.crashReportsEnabled) return@LaunchedEffect
+        val pending = PrivacyPreferencesStore.consumePendingCrashSummary(deps.keyStore)
+            ?: return@LaunchedEffect
+        AnonymousCrashReporter.sendAnonymousReport(
+            enabled = true,
+            continent = AuthSessionUiMemory.userContinent,
+            summary = pending,
+            apiBaseUrl = connectedAccount?.apiBaseUrl ?: DEFAULT_MINTARA_CLOUD_API_URL,
+        )
+    }
+
     // Auto-restore 100% E2EE workspace backup on fresh install / new device login
     LaunchedEffect(connectedAccount?.accessToken, workspaceId) {
         val acc = connectedAccount ?: return@LaunchedEffect
@@ -662,6 +675,8 @@ private fun MintaraDestinationHost(
         MintaraDestination.SETTINGS -> SettingsShellScreen(
             appearance = appearance,
             keyStore = deps.keyStore,
+            deps = deps,
+            workspaceId = financeState.workspace.id,
         )
     }
 }
@@ -1050,6 +1065,8 @@ private fun DashboardTopBrandBar(
 private fun SettingsShellScreen(
     appearance: AppearanceHostState,
     keyStore: app.mintara.database.SecureKeyStore?,
+    deps: MintaraDependencies,
+    workspaceId: String,
 ) {
     var showAbout by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -1173,6 +1190,8 @@ private fun SettingsShellScreen(
         item {
             PrivacyAndTelemetrySettingsCard(
                 keyStore = keyStore,
+                deps = deps,
+                workspaceId = workspaceId,
                 onOpenPrivacyPolicy = { showPrivacyDialog = true },
             )
         }
@@ -1207,6 +1226,8 @@ private fun SettingsShellScreen(
 @Composable
 private fun PrivacyAndTelemetrySettingsCard(
     keyStore: app.mintara.database.SecureKeyStore?,
+    deps: MintaraDependencies,
+    workspaceId: String,
     onOpenPrivacyPolicy: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1281,6 +1302,19 @@ private fun PrivacyAndTelemetrySettingsCard(
                 onClick = onOpenPrivacyPolicy,
             )
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        app.mintara.designsystem.components.MintaraUniformPillButton(
+            label = "Export Local Data (JSON File)",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val raw = WorkspaceBackupCodec.exportJson(deps.database, workspaceId)
+                val fname = "mintara-local-export-${MintaraClock.nowEpochMillis()}.json"
+                MintaraFileExporter.exportJsonFile(fname, raw).fold(
+                    onSuccess = { path -> statusMsg = "Local workspace JSON saved to $path" },
+                    onFailure = { statusMsg = "Export failed: ${it.message}" },
+                )
+            },
+        )
         statusMsg?.let {
             Spacer(modifier = Modifier.height(6.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -1394,18 +1428,23 @@ private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "• Local-first & Private: Accounts, ledger transactions, budgets, 3D print estimates, trades, " +
-                        "and debts are stored locally on your device.",
+                    "• Local-first & E2EE Backup: Accounts, ledger, budgets, 3D prints, trades, and debts stay on " +
+                        "your device. Cloud backups use a separate client-only Sync Passphrase (never sent to the " +
+                        "server); forgetting it makes encrypted cloud backups unrecoverable.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "• Optional Cloud Account: Only used if you sign in for public commission links & live chat. " +
-                        "You can export or permanently delete your cloud account in Settings → Account.",
+                    "• Server-side Features & Third Parties: Public commission links, submissions, web chat, and " +
+                        "support tickets are encrypted at rest on the server (not E2EE). Optional SMTP (emails), " +
+                        "Cloudflare/reverse proxy (IP at transport layer), Gemini/OpenAI (Pro AI Trade Estimate), " +
+                        "and GitHub API (manual update checks) process data only when those features are used.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "• Anonymous Crash Reports: Off by default. When enabled, only app version, platform, coarse " +
-                        "continent, and redacted error summary are sent.",
+                    "• Opt-in Crash Reports & Retention: Off by default. Sends only version, platform, coarse " +
+                        "continent, and redacted error summary. Expired links/uploads/crashes auto-purge after " +
+                        "30 days (resolved tickets 30d, open tickets & completed commissions 90d). Account deletion " +
+                        "erases live server data immediately.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
