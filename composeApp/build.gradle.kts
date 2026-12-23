@@ -70,6 +70,13 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 5
         versionName = "1.0.2"
+        val isPlayStore = (project.findProperty("mintaraPlayStore") as? String)
+            ?.equals("true", ignoreCase = true) == true
+        buildConfigField("boolean", "IS_PLAY_STORE_BUILD", isPlayStore.toString())
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     packaging {

@@ -174,15 +174,17 @@ internal fun AboutMintaraScreen(onBack: () -> Unit) {
             }
         }
         item { AboutAppHeroCard() }
-        item {
-            UpdateCheckerCard(
-                state = updateState,
-                onCheck = {
-                    updateState = UpdateCheckState.Checking
-                    scope.launch { updateState = MintaraUpdateChecker.checkLatestRelease() }
-                },
-                onOpenUrl = { url -> uriHandler.openUri(url) },
-            )
+        if (!MintaraDistribution.isPlayStoreBuild) {
+            item {
+                UpdateCheckerCard(
+                    state = updateState,
+                    onCheck = {
+                        updateState = UpdateCheckState.Checking
+                        scope.launch { updateState = MintaraUpdateChecker.checkLatestRelease() }
+                    },
+                    onOpenUrl = { url -> uriHandler.openUri(url) },
+                )
+            }
         }
         item { DeveloperProfileCard(onOpenUrl = { url -> uriHandler.openUri(url) }) }
         item {
