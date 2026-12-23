@@ -59,6 +59,7 @@ class LocalCloudSessionStore(
         withContext(Dispatchers.Default) {
             val storedInKeyStore = runCatching {
                 keyStore?.putSecret(TOKEN_ALIAS, account.accessToken)
+                AuthSessionUiMemory.pendingBackupKeyB64?.let { keyStore?.putSecret("mintara.cloud.e2ee_backup_key", it) }
                 AuthSessionUiMemory.syncPassphrase.takeIf { it.length >= 8 }?.let {
                     keyStore?.putSecret(CloudEncryptedBackupClient.SYNC_PASSPHRASE_ALIAS, it)
                 }

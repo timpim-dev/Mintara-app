@@ -126,7 +126,10 @@ fun WorkFeatureScreen(
             onEditCommission = { editingCommission = activeThread },
             onDeleteCommission = {
                 openThreadId = null
-                scope.launch { deps.commissionRepository.deleteCommission(workspaceId, activeThread.id, MintaraClock.nowEpochMillis()) }
+                scope.launch {
+                    CommissionCloudSyncClient.deleteRemoteCommission(connectedAccount, activeThread.id)
+                    deps.commissionRepository.deleteCommission(workspaceId, activeThread.id, MintaraClock.nowEpochMillis())
+                }
             },
             onRecordPayment = { payTarget = activeThread },
         )
@@ -274,9 +277,10 @@ private fun WorkMainListContent(
                 onFilterChange = onFilterChange,
                 onAddCommission = onAddCommission,
                 onEditCommission = onEditCommission,
-                onDeleteCommission = { commId ->
-                    scope.launch { deps.commissionRepository.deleteCommission(workspaceId, commId, MintaraClock.nowEpochMillis()) }
-                },
+                onDeleteCommission = { commId -> scope.launch {
+                    CommissionCloudSyncClient.deleteRemoteCommission(connectedAccount, commId)
+                    deps.commissionRepository.deleteCommission(workspaceId, commId, MintaraClock.nowEpochMillis())
+                } },
                 onRecordPayment = onRecordPayment,
                 onOpenConversation = onOpenConversation,
             )

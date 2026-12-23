@@ -497,7 +497,7 @@ internal object WorkspaceBackupCodec {
 }
 
 internal object CloudEncryptedBackupClient {
-    private const val LEGACY_BACKUP_KEY_ALIAS = "mintara.cloud.e2ee_backup_key"
+    private const val BACKUP_KEY_ALIAS = "mintara.cloud.e2ee_backup_key"
     const val SYNC_PASSPHRASE_ALIAS = "mintara.cloud.e2ee_sync_passphrase"
     private val jsonConfig = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -505,21 +505,20 @@ internal object CloudEncryptedBackupClient {
         install(ContentNegotiation) { json(jsonConfig) }
     }
 
-    fun getSyncPassphrase(deps: MintaraDependencies): String? =
-        AuthSessionUiMemory.syncPassphrase.takeIf { it.length >= 8 }
-            ?: deps.keyStore?.getSecret(SYNC_PASSPHRASE_ALIAS)?.takeIf { it.length >= 8 }
+    fun getOrDeriveKey(deps: MintaraDependencies): String? =
+        AuthSessionUiMemory.pendingBackupKeyB64
+            ?: deps.keyStore?.getSecret(BACKUP_KEY_ALIAS)
 
-    fun storeSyncPassphrase(deps: MintaraDependencies, passphrase: String) {
-        require(passphrase.length >= 8) { "Sync passphrase must be at least 8 characters" }
-        AuthSessionUiMemory.syncPassphrase = passphrase
-        runCatching { deps.keyStore?.putSecret(SYNC_PASSPHRASE_ALIAS, passphrase) }
+    fun storeDerivedKey(deps: MintaraDependencies, keyBase64: String) {
+        AuthSessionUiMemory.pendingBackupKeyB64 = keyBase64
+        runCatching { deps.keyStore?.putSecret(BACKUP_KEY_ALIAS, keyBase64) }
     }
 
     fun clearKeys(deps: MintaraDependencies) {
         AuthSessionUiMemory.pendingBackupKeyB64 = null
         AuthSessionUiMemory.syncPassphrase = ""
         runCatching { deps.keyStore?.deleteSecret(SYNC_PASSPHRASE_ALIAS) }
-        runCatching { deps.keyStore?.deleteSecret(LEGACY_BACKUP_KEY_ALIAS) }
+        runCatching { deps.keyStore?.deleteSecret(BACKUP_KEY_ALIAS) }
     }
 
     suspend fun uploadEncryptedBackup(
@@ -527,16 +526,16 @@ internal object CloudEncryptedBackupClient {
         deps: MintaraDependencies,
         workspaceId: String,
     ): Result<Long> = runCatching {
-        val passphrase = getSyncPassphrase(deps)
-            ?: error("Set your client-only Sync Passphrase in Edit Account to enable zero-knowledge E2EE backup")
+        val keyB64 = getOrDeriveKey(deps)
+            ?: error("Sign in again to unlock encrypted cloud backup")
         val rawJson = WorkspaceBackupCodec.exportJson(deps.database, workspaceId)
-        val encrypted = MintaraE2eeCrypto.encryptWithPassphraseUtf8(rawJson, passphrase)
+        val encrypted = MintaraE2eeCrypto.encryptUtf8(rawJson, keyB64)
         val client = createClient()
         try {
             val resp = client.put("${account.apiBaseUrl}/v1/sync/encrypted-backup") {
                 header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
                 contentType(ContentType.Application.Json)
-                setBody(RemoteBackupEnvelopeDto(schemaVersion = 2, ciphertext = encrypted))
+                setBody(RemoteBackupEnvelopeDto(schemaVersion = 1, ciphertext = encrypted))
             }
             if (!resp.status.isSuccess()) {
                 val err = runCatching { resp.body<BackupRemoteError>().error }
@@ -555,8 +554,8 @@ internal object CloudEncryptedBackupClient {
         deps: MintaraDependencies,
         workspaceId: String,
     ): Result<Int> = runCatching {
-        val passphrase = getSyncPassphrase(deps)
-            ?: error("Enter your client-only Sync Passphrase to decrypt your E2EE backup")
+        val keyB64 = getOrDeriveKey(deps)
+            ?: error("Sign in to decrypt your cloud backup")
         val client = createClient()
         try {
             val resp = client.get("${account.apiBaseUrl}/v1/sync/encrypted-backup") {
@@ -569,11 +568,14 @@ internal object CloudEncryptedBackupClient {
                 error(err)
             }
             val env = resp.body<RemoteBackupEnvelopeDto>()
-            val decrypted = MintaraE2eeCrypto.decryptWithPassphraseUtf8(
-                envelope = env.ciphertext,
-                passphrase = passphrase,
-                legacyEmail = account.email,
-            )
+            val decrypted = if (env.ciphertext.startsWith("e2ee-v2:")) {
+                val passphrase = AuthSessionUiMemory.syncPassphrase.takeIf { it.length >= 8 }
+                    ?: deps.keyStore?.getSecret(SYNC_PASSPHRASE_ALIAS)
+                    ?: error("Sync passphrase needed for legacy v2 backup")
+                MintaraE2eeCrypto.decryptWithPassphraseUtf8(env.ciphertext, passphrase, account.email)
+            } else {
+                MintaraE2eeCrypto.decryptUtf8(env.ciphertext, keyB64)
+            }
             WorkspaceBackupCodec.importJson(deps, workspaceId, decrypted)
         } finally {
             client.close()

@@ -145,6 +145,7 @@ internal data class MobileOrderEmbedPayload(
     val refId: String = "",
 )
 
+@Suppress("TooManyFunctions")
 internal object CommissionCloudSyncClient {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -183,6 +184,20 @@ internal object CommissionCloudSyncClient {
         try {
             runCatching {
                 http.delete("${account.apiBaseUrl}/v1/public-links/$linkId") {
+                    header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
+                }
+            }
+        } finally {
+            http.close()
+        }
+    }
+
+    suspend fun deleteRemoteCommission(account: ConnectedCloudAccount?, commissionId: String) {
+        if (account == null || !commissionId.startsWith("web-")) return
+        val http = client()
+        try {
+            runCatching {
+                http.delete("${account.apiBaseUrl}/v1/commissions/$commissionId") {
                     header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
                 }
             }

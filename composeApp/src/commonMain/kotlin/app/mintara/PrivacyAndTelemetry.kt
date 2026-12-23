@@ -135,3 +135,54 @@ internal object AnonymousCrashReporter {
         }
     }
 }
+
+internal object NotifiedEventHistoryStore {
+    private const val KEY_SEEN_IDS = "mintara.notifier.seen_ids"
+    private const val MAX_STORED_IDS = 300
+    private val memorySeen = linkedSetOf<String>()
+    private var loadedFromStore = false
+
+    private fun ensureLoaded(keyStore: SecureKeyStore?) {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        val raw = runCatching { keyStore?.getSecret(KEY_SEEN_IDS) }.getOrNull().orEmpty()
+        raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { memorySeen.add(it) }
+    }
+
+    private fun persist(keyStore: SecureKeyStore?) {
+        while (memorySeen.size > MAX_STORED_IDS) {
+            val oldest = memorySeen.firstOrNull() ?: break
+            memorySeen.remove(oldest)
+        }
+        runCatching { keyStore?.putSecret(KEY_SEEN_IDS, memorySeen.joinToString("\n")) }
+    }
+
+    fun hasNotified(keyStore: SecureKeyStore?, id: String): Boolean {
+        ensureLoaded(keyStore)
+        return id in memorySeen
+    }
+
+    fun markNotified(keyStore: SecureKeyStore?, id: String): Boolean {
+        ensureLoaded(keyStore)
+        if (!memorySeen.add(id)) return false
+        persist(keyStore)
+        return true
+    }
+
+    fun seedAll(keyStore: SecureKeyStore?, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        ensureLoaded(keyStore)
+        var changed = false
+        ids.forEach { id ->
+            if (id.isNotBlank() && memorySeen.add(id)) {
+                changed = true
+            }
+        }
+        if (changed) {
+            persist(keyStore)
+        }
+    }
+}

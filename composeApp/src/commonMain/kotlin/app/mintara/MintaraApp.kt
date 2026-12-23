@@ -315,7 +315,15 @@ private fun MintaraBackgroundEventMonitor(
     onStorageUpdated: (Long) -> Unit = {},
 ) {
     val commissions by deps.commissionRepository.observeCommissions(workspaceId).collectAsState(initial = emptyList())
-    val notifiedKeys = remember { mutableSetOf<String>() }
+    val commissionLinks by deps.commissionRepository.observeLinks(workspaceId).collectAsState(initial = emptyList())
+    val debts by deps.debtRepository.observeDebts(workspaceId).collectAsState(initial = emptyList())
+    val repayments by deps.debtRepository.observeRepayments(workspaceId).collectAsState(initial = emptyList())
+    val debtSchedules by deps.debtRepository.observeSchedules(workspaceId).collectAsState(initial = emptyMap())
+    val filaments by deps.printEstimatorRepository.observeFilaments(workspaceId).collectAsState(initial = emptyList())
+    val printerProfiles by deps.printEstimatorRepository.observePrinterProfiles(workspaceId).collectAsState(initial = emptyList())
+    val printEstimates by deps.printEstimatorRepository.observeEstimates(workspaceId).collectAsState(initial = emptyList())
+    val trades by deps.tradeRepository.observeTrades(workspaceId).collectAsState(initial = emptyList())
+    var restoreCompletedForKey by remember(connectedAccount?.accessToken, workspaceId) { mutableStateOf(false) }
 
     // Flush any pending opt-in crash summary captured during the previous run
     LaunchedEffect(deps.keyStore, AuthSessionUiMemory.crashReportsEnabled) {
@@ -333,26 +341,52 @@ private fun MintaraBackgroundEventMonitor(
     // Auto-restore 100% E2EE workspace backup on fresh install / new device login
     LaunchedEffect(connectedAccount?.accessToken, workspaceId) {
         val acc = connectedAccount ?: return@LaunchedEffect
-        val isEmptyLocal = financeState.accounts.isEmpty() &&
-            financeState.transactions.isEmpty() &&
-            commissions.isEmpty()
-        if (isEmptyLocal) {
+        val m = deps.database.mintaraQueries
+        val c = deps.database.commissionsQueries
+        val d = deps.database.debtsQueries
+        val p = deps.database.printEstimatorQueries
+        val t = deps.database.tradesQueries
+        val hasLocalData = m.selectTransactionsByWorkspace(workspaceId).executeAsList().isNotEmpty() ||
+            m.selectBudgets(workspaceId).executeAsList().isNotEmpty() ||
+            m.selectScheduledIncomes(workspaceId).executeAsList().isNotEmpty() ||
+            deps.database.subscriptionsQueries.selectSubscriptions(workspaceId).executeAsList().isNotEmpty() ||
+            c.selectCommissions(workspaceId).executeAsList().isNotEmpty() ||
+            c.selectLocalCommissionLinks(workspaceId).executeAsList().isNotEmpty() ||
+            d.selectDebts(workspaceId).executeAsList().isNotEmpty() ||
+            p.selectPrintEstimates(workspaceId).executeAsList().isNotEmpty() ||
+            t.selectTrades(workspaceId).executeAsList().isNotEmpty()
+        if (!hasLocalData) {
             CloudEncryptedBackupClient.restoreEncryptedBackup(acc, deps, workspaceId)
+                .onSuccess { restoredCount ->
+                    if (restoredCount > 0) {
+                        val restoredMsgIds = c.selectCommissions(workspaceId).executeAsList().flatMap { comm ->
+                            c.selectCommissionMessages(workspaceId, comm.id).executeAsList()
+                        }.map { "msg-${it.id}" }
+                        NotifiedEventHistoryStore.seedAll(deps.keyStore, restoredMsgIds)
+                    }
+                }
         }
+        restoreCompletedForKey = true
     }
 
     // Auto-backup 100% of workspace encrypted client-side whenever data changes
     LaunchedEffect(
         connectedAccount?.accessToken,
         workspaceId,
-        financeState.accounts.size,
-        financeState.transactions.size,
-        financeState.budgets.size,
-        financeState.scheduledIncomes.size,
-        financeState.subscriptions.size,
-        commissions.size,
+        restoreCompletedForKey,
+        financeState,
+        commissions,
+        commissionLinks,
+        debts,
+        repayments,
+        debtSchedules,
+        filaments,
+        printerProfiles,
+        printEstimates,
+        trades,
     ) {
         val acc = connectedAccount ?: return@LaunchedEffect
+        if (!restoreCompletedForKey) return@LaunchedEffect
         kotlinx.coroutines.delay(1_800L)
         CloudEncryptedBackupClient.uploadEncryptedBackup(acc, deps, workspaceId)
             .onSuccess { newBytes -> onStorageUpdated(newBytes) }
@@ -366,7 +400,7 @@ private fun MintaraBackgroundEventMonitor(
             .forEach { inc ->
                 if (inc.autoDeposit) {
                     val tx = deps.financeRepository.collectScheduledIncomeNow(workspaceId, inc.id, now)
-                    if (tx != null && notifiedKeys.add("inc-${inc.id}-${inc.nextCreditAtUtc}")) {
+                    if (tx != null && NotifiedEventHistoryStore.markNotified(deps.keyStore, "inc-${inc.id}-${inc.nextCreditAtUtc}")) {
                         MintaraNotifier.notify(
                             id = ("inc-${inc.id}").hashCode(),
                             channel = MintaraNotificationChannel.FINANCE,
@@ -374,7 +408,7 @@ private fun MintaraBackgroundEventMonitor(
                             body = "+${inc.amount.formatPlain()} (${inc.title}) credited automatically.",
                         )
                     }
-                } else if (notifiedKeys.add("inc-due-${inc.id}-${inc.nextCreditAtUtc}")) {
+                } else if (NotifiedEventHistoryStore.markNotified(deps.keyStore, "inc-due-${inc.id}-${inc.nextCreditAtUtc}")) {
                     MintaraNotifier.notify(
                         id = ("inc-due-${inc.id}").hashCode(),
                         channel = MintaraNotificationChannel.FINANCE,
@@ -386,14 +420,19 @@ private fun MintaraBackgroundEventMonitor(
 
         financeState.budgets.forEach { budget ->
             val progress = LedgerAccountingEngine.evaluateBudget(budget, financeState.transactions, nowUtc = now)
-            if (progress.isOverspent && notifiedKeys.add("budget-over-${budget.id}-${progress.cycleIndex}")) {
+            val overKey = "budget-over-${budget.id}-${progress.cycleIndex}"
+            val warnKey = "budget-warn-${budget.id}-${progress.cycleIndex}"
+            if (progress.isOverspent && NotifiedEventHistoryStore.markNotified(deps.keyStore, overKey)) {
                 MintaraNotifier.notify(
                     id = ("budget-over-${budget.id}").hashCode(),
                     channel = MintaraNotificationChannel.FINANCE,
                     title = "Budget Exceeded: ${budget.name}",
                     body = "Spent ${progress.spent.formatPlain()} of ${budget.limit.formatPlain()} (${budget.cadenceLabel}).",
                 )
-            } else if (progress.isAlertThresholdReached && notifiedKeys.add("budget-warn-${budget.id}-${progress.cycleIndex}")) {
+            } else if (
+                progress.isAlertThresholdReached &&
+                NotifiedEventHistoryStore.markNotified(deps.keyStore, warnKey)
+            ) {
                 MintaraNotifier.notify(
                     id = ("budget-warn-${budget.id}").hashCode(),
                     channel = MintaraNotificationChannel.FINANCE,
@@ -433,7 +472,7 @@ private fun MintaraBackgroundEventMonitor(
                 )
                 newlyPulled.filter { it.senderRole == "CLIENT" && !it.body.startsWith("[Order Embed]") }
                     .forEach { msg ->
-                        if (notifiedKeys.add("msg-${msg.messageId}")) {
+                        if (NotifiedEventHistoryStore.markNotified(deps.keyStore, "msg-${msg.messageId}")) {
                             MintaraNotifier.notify(
                                 id = msg.messageId.hashCode(),
                                 channel = MintaraNotificationChannel.COMMISSIONS,
@@ -1429,8 +1468,9 @@ private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "• Local-first & E2EE Backup: Accounts, ledger, budgets, 3D prints, trades, and debts stay on " +
-                        "your device. Cloud backups use a separate client-only Sync Passphrase (never sent to the " +
-                        "server); forgetting it makes encrypted cloud backups unrecoverable.",
+                        "your device. Cloud backups are encrypted client-side using a key derived from your login " +
+                        "password (PBKDF2-HMAC-SHA256 + AES-256-CBC + HMAC-SHA256; never stored in plaintext on " +
+                        "the server). Resetting a forgotten password creates a new key.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

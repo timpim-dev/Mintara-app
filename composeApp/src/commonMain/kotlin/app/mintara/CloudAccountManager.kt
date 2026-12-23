@@ -197,6 +197,7 @@ object CloudAuthClient {
         val cleanBase = normalizeHttpsBase(apiBaseUrl)
         require(email.contains("@")) { "Enter a valid email address" }
         require(password.length >= 8) { "Password must be at least 8 characters" }
+        AuthSessionUiMemory.pendingBackupKeyB64 = MintaraE2eeCrypto.deriveBackupKeyBase64(email, password)
 
         val client = createClient()
         try {
@@ -787,16 +788,6 @@ private fun AccountCredentialsForm(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
-        value = AuthSessionUiMemory.syncPassphrase,
-        onValueChange = { AuthSessionUiMemory.syncPassphrase = it },
-        label = { Text("E2EE Sync Passphrase (8+ chars, never sent to server)") },
-        supportingText = {
-            Text("Separate from your login password. Required to encrypt/decrypt cloud backups — the server cannot recover it.")
-        },
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(),
-    )
     val uriHandler = LocalUriHandler.current
     TextButton(
         onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
@@ -920,20 +911,6 @@ private fun EditConnectedAccountDialog(
                     text = "Plan: ${connectedAccount.limits.tierName} • Server: ${connectedAccount.backendMode.name}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                var localPassphrase by remember { mutableStateOf(AuthSessionUiMemory.syncPassphrase) }
-                OutlinedTextField(
-                    value = localPassphrase,
-                    onValueChange = {
-                        localPassphrase = it
-                        AuthSessionUiMemory.syncPassphrase = it
-                    },
-                    label = { Text("E2EE Sync Passphrase (8+ chars, local only)") },
-                    supportingText = {
-                        Text("Never sent to the server. Required for encrypted cloud backups.")
-                    },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 MintaraUniformPillButton(
                     label = if (connectedAccount.alwaysRequireLogin2fa) "2FA Every Login: ON" else "2FA Every Login: OFF",
