@@ -22,19 +22,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,6 +79,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun CommissionVintedWorkspaceScreen(
     workspaceId: String,
@@ -92,6 +99,9 @@ internal fun CommissionVintedWorkspaceScreen(
         CommissionAccountingEngine.calculateBalance(commission, payments)
     }
     var subTab by remember { mutableStateOf(0) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var moderationBanner by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(commission.id, connectedAccount?.accessToken) {
@@ -142,7 +152,17 @@ internal fun CommissionVintedWorkspaceScreen(
             onBack = onBack,
             onEdit = onEditCommission,
             onDelete = onDeleteCommission,
+            onBlockClient = { showBlockDialog = true },
+            onReportAbuse = { showReportDialog = true },
         )
+        moderationBanner?.let { banner ->
+            Text(
+                text = banner,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         MintaraExpressiveSegmentedBar(
             options = listOf("Chat (${messages.size})", "Status & Order"),
@@ -171,6 +191,55 @@ internal fun CommissionVintedWorkspaceScreen(
             )
         }
     }
+    if (showBlockDialog) {
+        BlockCommissionClientDialog(
+            clientName = commission.clientName,
+            onDismiss = { showBlockDialog = false },
+            onConfirm = {
+                showBlockDialog = false
+                scope.launch {
+                    val now = MintaraClock.nowEpochMillis()
+                    deps.commissionRepository.setStatusDirect(workspaceId, commission.id, CommissionStatus.CANCELLED, now)
+                    deps.commissionRepository.sendMessage(
+                        workspaceId = workspaceId,
+                        commissionId = commission.id,
+                        senderRole = "MAKER",
+                        body = "[Moderation] Client blocked and commission cancelled.",
+                        nowUtc = now,
+                    )
+                    if (connectedAccount != null) {
+                        CommissionCloudSyncClient.blockRemoteClient(connectedAccount, commission.id)
+                    }
+                    moderationBanner = "Client blocked. Future messages on this commission are disabled."
+                }
+            },
+        )
+    }
+    if (showReportDialog) {
+        ReportCommissionAbuseDialog(
+            clientName = commission.clientName,
+            onDismiss = { showReportDialog = false },
+            onSubmit = { reason, alsoBlock ->
+                showReportDialog = false
+                scope.launch {
+                    if (alsoBlock) {
+                        val now = MintaraClock.nowEpochMillis()
+                        deps.commissionRepository.setStatusDirect(workspaceId, commission.id, CommissionStatus.CANCELLED, now)
+                    }
+                    val reported = if (connectedAccount != null) {
+                        CommissionCloudSyncClient.reportRemoteAbuse(connectedAccount, commission.id, reason, alsoBlock)
+                    } else {
+                        true
+                    }
+                    moderationBanner = if (reported) {
+                        "Abuse report submitted" + if (alsoBlock) " and client blocked." else "."
+                    } else {
+                        "Saved locally; server unreachable right now."
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -180,6 +249,8 @@ private fun VintedTopHeader(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onBlockClient: () -> Unit,
+    onReportAbuse: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
     val trackPath = commission.clientVisibleNotes?.takeIf { it.startsWith("/public/c/") }
@@ -217,6 +288,12 @@ private fun VintedTopHeader(
                 Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy client email")
             }
         }
+        IconButton(onClick = onReportAbuse) {
+            Icon(Icons.Outlined.Flag, contentDescription = "Report abuse or user content")
+        }
+        IconButton(onClick = onBlockClient) {
+            Icon(Icons.Outlined.Block, contentDescription = "Block client")
+        }
         IconButton(onClick = onEdit) {
             Icon(Icons.Outlined.Edit, contentDescription = "Edit commission")
         }
@@ -226,6 +303,7 @@ private fun VintedTopHeader(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun VintedConversationPane(
     workspaceId: String,
@@ -241,6 +319,7 @@ private fun VintedConversationPane(
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var senderRole by remember { mutableStateOf("MAKER") }
+    var moderationError by remember { mutableStateOf<String?>(null) }
     val maxChars = connectedAccount?.limits?.maxMessageChars ?: 200
     val isLiveWebOrder = commission.id.startsWith("web-")
     val imagesUnlocked = connectedAccount?.limits?.commissionImagesEnabled == true
@@ -292,7 +371,10 @@ private fun VintedConversationPane(
             maxChars = maxChars,
             clientName = commission.clientName,
             onSenderChange = { senderRole = it },
-            onDraftChange = { draft = it.take(maxChars) },
+            onDraftChange = {
+                draft = it.take(maxChars)
+                moderationError = null
+            },
             onAttachImage = {
                 if (!imagesUnlocked) {
                     AuthSessionUiMemory.openProUpgrade()
@@ -303,7 +385,11 @@ private fun VintedConversationPane(
             onSend = {
                 val activeRole = if (isLiveWebOrder) "MAKER" else senderRole
                 val body = draft.trim().take(maxChars)
-                if (body.isNotEmpty()) {
+                val violation = checkLocalChatModeration(body)
+                if (violation != null) {
+                    moderationError = violation
+                } else if (body.isNotEmpty()) {
+                    moderationError = null
                     draft = ""
                     scope.launch {
                         val saved = deps.commissionRepository.sendMessage(
@@ -326,7 +412,91 @@ private fun VintedConversationPane(
                 }
             },
         )
+        moderationError?.let { err ->
+            Text(
+                text = err,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
     }
+}
+
+private fun checkLocalChatModeration(body: String): String? {
+    val lower = body.lowercase()
+    val blocked = listOf("kys", "kill yourself", "nigger", "faggot", "retard", "csam", "free crypto", "claim your prize")
+    if (blocked.any { lower.contains(it) }) {
+        return "Blocked by chat moderation: abusive or prohibited content."
+    }
+    if (Regex("https?://\\d+\\.\\d+\\.\\d+\\.\\d+").containsMatchIn(lower)) {
+        return "Blocked by chat moderation: direct IP links are not permitted."
+    }
+    return null
+}
+
+@Composable
+private fun BlockCommissionClientDialog(
+    clientName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Block Client?") },
+        text = {
+            Text(
+                "Blocking $clientName cancels this commission and prevents them from sending any more " +
+                    "messages on its tracking link.",
+            )
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) { Text("Block Client") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ReportCommissionAbuseDialog(
+    clientName: String,
+    onDismiss: () -> Unit,
+    onSubmit: (reason: String, alsoBlock: Boolean) -> Unit,
+) {
+    var reason by remember { mutableStateOf("") }
+    var alsoBlock by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Report User or Content") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Report abusive, spam, or policy-violating messages from $clientName.")
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(400) },
+                    label = { Text("Reason (e.g. spam, harassment)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { alsoBlock = !alsoBlock },
+                ) {
+                    Checkbox(checked = alsoBlock, onCheckedChange = { alsoBlock = it })
+                    Text("Also block this client", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSubmit(reason.ifBlank { "Abusive or spam content" }, alsoBlock) }) {
+                Text("Submit Report")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

@@ -102,6 +102,12 @@ private data class RemoteStatusPatchBody(
 )
 
 @Serializable
+private data class RemoteAbuseReportBody(
+    val reason: String,
+    val blockClient: Boolean = false,
+)
+
+@Serializable
 internal data class RemoteWebChatMsgDto(
     val messageId: String,
     val submissionId: String = "",
@@ -222,6 +228,45 @@ internal object CommissionCloudSyncClient {
                     setBody(RemoteStatusPatchBody(status = status.name, quotedPriceMinor = quotedPriceMinor))
                 }
             }
+        } finally {
+            http.close()
+        }
+    }
+
+    suspend fun blockRemoteClient(
+        account: ConnectedCloudAccount,
+        commissionId: String,
+    ): Boolean {
+        if (!commissionId.startsWith("web-")) return true
+        val http = client()
+        return try {
+            val resp = http.post("${account.apiBaseUrl}/v1/commissions/$commissionId/block") {
+                header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
+            }
+            resp.status.isSuccess()
+        } catch (_: Throwable) {
+            false
+        } finally {
+            http.close()
+        }
+    }
+
+    suspend fun reportRemoteAbuse(
+        account: ConnectedCloudAccount,
+        commissionId: String,
+        reason: String,
+        blockClient: Boolean,
+    ): Boolean {
+        val http = client()
+        return try {
+            val resp = http.post("${account.apiBaseUrl}/v1/commissions/$commissionId/report") {
+                header(HttpHeaders.Authorization, "Bearer ${account.accessToken}")
+                contentType(ContentType.Application.Json)
+                setBody(RemoteAbuseReportBody(reason = reason, blockClient = blockClient))
+            }
+            resp.status.isSuccess()
+        } catch (_: Throwable) {
+            false
         } finally {
             http.close()
         }
