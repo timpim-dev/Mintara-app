@@ -68,7 +68,7 @@ android {
         applicationId = "app.mintara"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 5
+        versionCode = 6
         versionName = "1.0.2"
         val isPlayStore = (project.findProperty("mintaraPlayStore") as? String)
             ?.equals("true", ignoreCase = true) == true
