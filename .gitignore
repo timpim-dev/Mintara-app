@@ -45,3 +45,6 @@ docs/launch-video/*.mp4
 docs/launch-video/*.wav
 docs/launch-video/raw/
 docs/launch-video/effectcraft-kit/
+
+# Local Kiku notes workspace
+kiku board for updates/
