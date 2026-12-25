@@ -68,7 +68,7 @@ import mintara.composeapp.generated.resources.dev_pfp_wix
 import mintara.composeapp.generated.resources.mintara_logo
 import org.jetbrains.compose.resources.painterResource
 
-const val MINTARA_APP_VERSION = "1.0.3"
+const val MINTARA_APP_VERSION = "1.0.4"
 const val GITHUB_BUG_REPORT_URL =
     "https://github.com/timpim-dev/Mintara-app/issues/new?labels=bug&title=%5BBug%5D%20"
 const val GITHUB_FEATURE_REQUEST_URL =
