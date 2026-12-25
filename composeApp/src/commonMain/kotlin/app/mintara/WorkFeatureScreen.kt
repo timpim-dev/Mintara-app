@@ -288,7 +288,7 @@ private fun WorkMainListContent(
                 item {
                     CloudSignInRequiredRow(
                         featureTitle = "Shareable Request Links & Cloud Sync",
-                        featureSubtitle = "Sign in to Mintara Cloud or Self-Hosted to publish public commission web pages",
+                        featureSubtitle = LocalStrings.current.signInForPublicLinks,
                         onOpenAuthDialog = onOpenAccountAuth,
                     )
                 }
@@ -325,11 +325,12 @@ private fun LazyListScope.commissionsTabItems(
         }
     }
     item {
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MintaraBentoTile(
                 valueText = revenue?.collectedNetRevenue?.formatPlain() ?: "0.00",
-                label = "Collected",
-                subtitle = "${revenue?.activeCommissionCount ?: 0} active",
+                label = str.collectedLabel,
+                subtitle = "${revenue?.activeCommissionCount ?: 0} ${str.activeLabel.lowercase()}",
                 containerColor = Color(0xFF235205),
                 contentColor = Color(0xFFD9F7A3),
                 minHeight = 132.dp,
@@ -337,8 +338,8 @@ private fun LazyListScope.commissionsTabItems(
             )
             MintaraBentoTile(
                 valueText = revenue?.outstandingBalance?.formatPlain() ?: "0.00",
-                label = "Outstanding",
-                subtitle = "Remaining due",
+                label = str.outstandingLabel,
+                subtitle = str.remainingDueLabel,
                 containerColor = Color(0xFF8B3100),
                 contentColor = Color(0xFFFFEDE4),
                 minHeight = 132.dp,
@@ -355,9 +356,10 @@ private fun LazyListScope.commissionsTabItems(
     }
     if (visible.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No commissions in this view",
-                description = "Create a commission or publish a Request Link so clients can message & commission you.",
+                title = str.noCommissionsInView,
+                description = str.noCommissionsDesc,
             )
         }
     } else {
@@ -427,16 +429,17 @@ private fun CommissionCard(
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         )
         Spacer(modifier = Modifier.height(10.dp))
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MintaraUniformPillButton(
-                label = "Open Chat",
+                label = str.openChat,
                 icon = Icons.Outlined.ChatBubbleOutline,
                 filled = true,
                 modifier = Modifier.weight(1.25f),
                 onClick = onOpenConversation,
             )
             MintaraUniformPillButton(
-                label = "Payment",
+                label = str.paymentLabel,
                 modifier = Modifier.weight(0.85f),
                 onClick = onRecordPayment,
             )
@@ -578,46 +581,49 @@ private fun CommissionFormDialog(
     }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing != null) "Edit Commission" else "New Commission") },
+        title = { Text(if (existing != null) str.editAccountTitle else str.newCommissionCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = client, onValueChange = { client = it }, label = { Text("Client name") })
+                OutlinedTextField(value = client, onValueChange = { client = it }, label = { Text(str.clientNameLabel) })
                 OutlinedTextField(
                     value = contact,
                     onValueChange = { contact = it },
-                    label = { Text("Client contact (email, Discord, @handle)") },
+                    label = { Text(str.clientContactLabel) },
                 )
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Project title") })
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(str.projectTitleLabel) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CommissionType.entries.forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label) })
                     }
                 }
                 if (existing == null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
-                            FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
-                        }
-                    }
+                    CurrencyDropdownSelector(
+                        selected = currency,
+                        onSelect = { newCurr ->
+                            currency = newCurr
+                            priceStr = adjustAmountForCurrency(priceStr, newCurr)
+                        },
+                    )
                 }
                 OutlinedTextField(
                     value = priceStr,
                     onValueChange = { priceStr = it },
-                    label = { Text("Quoted price (${currency.code})") },
+                    label = { Text("${str.quotedPriceLabel} (${currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = if (existing != null) "Save" else "Create",
+                confirmLabel = if (existing != null) str.saveLabel else str.createLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(priceStr, currency) }.getOrNull()
                     if (client.isBlank() || title.isBlank() || parsed == null) {
-                        error = "Enter client, title, and valid price"
+                        error = str.commissionValidationError
                     } else {
                         onSave(client, contact, title, type, parsed)
                     }
@@ -637,10 +643,11 @@ private fun RecordCommissionPaymentDialog(
     var kind by remember { mutableStateOf(CommissionPaymentKind.DEPOSIT) }
     var amountStr by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val str = LocalStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record Payment") },
+        title = { Text(str.recordPayment) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -651,19 +658,19 @@ private fun RecordCommissionPaymentDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Amount (${commission.quotedPrice.currency.code})") },
+                    label = { Text("${str.amountLabel} (${commission.quotedPrice.currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Save",
+                confirmLabel = str.saveLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, commission.quotedPrice.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
-                        error = "Enter a valid positive amount"
+                        error = str.validPositiveAmountError
                     } else {
                         onSave(kind, parsed)
                     }

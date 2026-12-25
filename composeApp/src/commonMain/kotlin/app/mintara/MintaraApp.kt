@@ -1155,10 +1155,9 @@ private fun SettingsShellScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                MintaraExpressiveSegmentedBar(
-                    options = AppLanguage.entries.map { it.label },
-                    selectedIndex = AppLanguage.entries.indexOf(AuthSessionUiMemory.appLanguage),
-                    onSelect = { idx -> AuthSessionUiMemory.appLanguage = AppLanguage.entries[idx] },
+                LanguageDropdownSelector(
+                    selected = AuthSessionUiMemory.appLanguage,
+                    onSelect = { AuthSessionUiMemory.appLanguage = it },
                 )
             }
         }
@@ -1240,8 +1239,8 @@ private fun SettingsShellScreen(
         item {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.PlayCircleOutline,
-                title = "Replay Welcome Intro",
-                subtitle = "Run the first-time setup walkthrough again",
+                title = str.replayWelcomeIntro,
+                subtitle = str.replayWelcomeSubtitle,
                 position = GroupPosition.SINGLE,
                 onClick = { PrivacyPreferencesStore.setOnboardingCompleted(keyStore, false) },
             )
@@ -1315,9 +1314,10 @@ private fun PrivacyAndTelemetrySettingsCard(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             app.mintara.designsystem.components.MintaraUniformPillButton(
-                label = "Send Crash Report",
+                label = str.sendCrashReport,
                 enabled = AuthSessionUiMemory.crashReportsEnabled,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -1335,7 +1335,7 @@ private fun PrivacyAndTelemetrySettingsCard(
                 },
             )
             app.mintara.designsystem.components.MintaraUniformPillButton(
-                label = "Privacy Policy",
+                label = str.privacyPolicy,
                 icon = Icons.Outlined.PrivacyTip,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenPrivacyPolicy,
@@ -1343,7 +1343,7 @@ private fun PrivacyAndTelemetrySettingsCard(
         }
         Spacer(modifier = Modifier.height(8.dp))
         app.mintara.designsystem.components.MintaraUniformPillButton(
-            label = "Export Local Data (JSON File)",
+            label = str.exportLocalData,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val raw = WorkspaceBackupCodec.exportJson(deps.database, workspaceId)
@@ -1375,14 +1375,15 @@ private fun FeedbackAndBugsSettingsCard() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(10.dp))
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             app.mintara.designsystem.components.MintaraUniformPillButton(
-                label = "Report Bug",
+                label = str.reportBug,
                 modifier = Modifier.weight(1f),
                 onClick = { uriHandler.openUri(GITHUB_BUG_REPORT_URL) },
             )
             app.mintara.designsystem.components.MintaraUniformPillButton(
-                label = "Request Feature",
+                label = str.requestFeature,
                 filled = true,
                 modifier = Modifier.weight(1f),
                 onClick = { uriHandler.openUri(GITHUB_FEATURE_REQUEST_URL) },
@@ -1390,7 +1391,7 @@ private fun FeedbackAndBugsSettingsCard() {
         }
         Spacer(modifier = Modifier.height(8.dp))
         app.mintara.designsystem.components.MintaraUniformPillButton(
-            label = "Star Mintara on GitHub ★",
+            label = str.starOnGithub,
             modifier = Modifier.fillMaxWidth(),
             onClick = { uriHandler.openUri("https://github.com/timpim-dev/Mintara-app") },
         )
@@ -1404,21 +1405,21 @@ private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?)
         mutableStateOf(GitHubStarPromptStore.shouldShow(keyStore, MintaraClock.nowEpochMillis()))
     }
     if (!showPrompt) return
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = {
             GitHubStarPromptStore.snooze30Days(keyStore, MintaraClock.nowEpochMillis())
             showPrompt = false
         },
-        title = { Text("Enjoying Mintara? ★") },
+        title = { Text(str.enjoyingMintara) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Mintara is free, open-source, and privacy-first. Starring the repository on GitHub " +
-                        "helps others discover it and supports future updates!",
+                    str.enjoyingMintaraBody,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 app.mintara.designsystem.components.MintaraUniformPillButton(
-                    label = "Star on GitHub ★",
+                    label = str.starNow,
                     filled = true,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -1429,7 +1430,7 @@ private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?)
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     app.mintara.designsystem.components.MintaraUniformPillButton(
-                        label = "Already Done",
+                        label = str.alreadyDone,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             GitHubStarPromptStore.dismissForever(keyStore)
@@ -1437,7 +1438,7 @@ private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?)
                         },
                     )
                     app.mintara.designsystem.components.MintaraUniformPillButton(
-                        label = "Don't Remind",
+                        label = str.dontRemind,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             GitHubStarPromptStore.dismissForever(keyStore)
@@ -1453,7 +1454,7 @@ private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?)
                     GitHubStarPromptStore.snooze30Days(keyStore, MintaraClock.nowEpochMillis())
                     showPrompt = false
                 },
-            ) { Text("Remind in 30 days") }
+            ) { Text(str.remindIn30Days) }
         },
     )
 }
@@ -1461,9 +1462,10 @@ private fun GitHubStarPromptHost(keyStore: app.mintara.database.SecureKeyStore?)
 @Composable
 private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Privacy & Google Play Data Safety") },
+        title = { Text(str.privacyDataSafetyTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1489,31 +1491,31 @@ private fun PrivacyPolicyAndDataSafetyDialog(onDismiss: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 app.mintara.designsystem.components.MintaraUniformPillButton(
-                    label = "Open Full Privacy Policy",
+                    label = str.openFullPrivacyPolicy,
                     filled = true,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/privacy") },
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     app.mintara.designsystem.components.MintaraUniformPillButton(
-                        label = "Recover",
+                        label = str.recoverLabel,
                         modifier = Modifier.weight(1f),
                         onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
                     )
                     app.mintara.designsystem.components.MintaraUniformPillButton(
-                        label = "Delete",
+                        label = str.deleteLabel,
                         modifier = Modifier.weight(1f),
                         onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/delete") },
                     )
                 }
                 app.mintara.designsystem.components.MintaraUniformPillButton(
-                    label = "Contact Support",
+                    label = str.contactSupport,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/support") },
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(str.closeLabel) } },
     )
 }
 

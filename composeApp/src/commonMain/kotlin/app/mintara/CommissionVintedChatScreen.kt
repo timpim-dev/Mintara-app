@@ -441,9 +441,10 @@ private fun BlockCommissionClientDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Block Client?") },
+        title = { Text(str.blockClientTitle) },
         text = {
             Text(
                 "Blocking $clientName cancels this commission and prevents them from sending any more " +
@@ -451,10 +452,10 @@ private fun BlockCommissionClientDialog(
             )
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Block Client") }
+            Button(onClick = onConfirm) { Text(str.blockClient) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(str.cancelLabel) }
         },
     )
 }
@@ -467,16 +468,17 @@ private fun ReportCommissionAbuseDialog(
 ) {
     var reason by remember { mutableStateOf("") }
     var alsoBlock by remember { mutableStateOf(true) }
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Report User or Content") },
+        title = { Text(str.reportUserTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Report abusive, spam, or policy-violating messages from $clientName.")
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it.take(400) },
-                    label = { Text("Reason (e.g. spam, harassment)") },
+                    label = { Text(str.reportReasonLabel) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -484,17 +486,17 @@ private fun ReportCommissionAbuseDialog(
                     modifier = Modifier.clickable { alsoBlock = !alsoBlock },
                 ) {
                     Checkbox(checked = alsoBlock, onCheckedChange = { alsoBlock = it })
-                    Text("Also block this client", style = MaterialTheme.typography.bodyMedium)
+                    Text(str.alsoBlockClient, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
         confirmButton = {
             Button(onClick = { onSubmit(reason.ifBlank { "Abusive or spam content" }, alsoBlock) }) {
-                Text("Submit Report")
+                Text(str.submitReport)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(str.cancelLabel) }
         },
     )
 }

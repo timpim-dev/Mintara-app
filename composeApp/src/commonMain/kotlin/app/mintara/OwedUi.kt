@@ -72,11 +72,12 @@ internal fun LazyListScope.owedTabItems(
     val iOwe = DebtRepaymentEngine.summarizeOpenByCurrency(debts, repayments, DebtDirection.I_OWE_THEM)
 
     item {
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MintaraBentoTile(
                 valueText = owedToMe.values.firstOrNull()?.formatPlain() ?: "0.00",
-                label = "Owed to You",
-                subtitle = "Principal + interest",
+                label = str.owedToYou,
+                subtitle = str.principalPlusInterest,
                 containerColor = Color(0xFF064C8C),
                 contentColor = Color(0xFFEAF4FF),
                 minHeight = 136.dp,
@@ -84,8 +85,8 @@ internal fun LazyListScope.owedTabItems(
             )
             MintaraBentoTile(
                 valueText = iOwe.values.firstOrNull()?.formatPlain() ?: "0.00",
-                label = "You Owe",
-                subtitle = "To repay",
+                label = str.youOwe,
+                subtitle = str.toRepay,
                 containerColor = Color(0xFF8B3100),
                 contentColor = Color(0xFFFFEDE4),
                 minHeight = 136.dp,
@@ -121,9 +122,10 @@ internal fun LazyListScope.owedTabItems(
 
     if (debts.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No money owed records yet",
-                description = "Track who owes you money (or what you owe) with optional simple/compound interest or periodic fees.",
+                title = str.noOwedRecordsYet,
+                description = str.noOwedRecordsDesc,
             )
         }
     } else {
@@ -142,7 +144,7 @@ internal fun LazyListScope.owedTabItems(
 
     item {
         MintaraExpressiveCtaButton(
-            label = "Add Owed / Interest Schedule",
+            label = LocalStrings.current.addOwedScheduleCta,
             icon = Icons.Outlined.Add,
             onClick = onAddDebt,
         )
@@ -249,6 +251,13 @@ internal fun AddDebtDialog(
                         FilterChip(selected = direction == d, onClick = { direction = d }, label = { Text(d.label) })
                     }
                 }
+                CurrencyDropdownSelector(
+                    selected = currency,
+                    onSelect = { newCurr ->
+                        currency = newCurr
+                        amountStr = adjustAmountForCurrency(amountStr, newCurr)
+                    },
+                )
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
@@ -326,12 +335,13 @@ internal fun EditDebtDialog(
     var amountStr by remember(debt.id) { mutableStateOf(debt.principal.formatPlain().substringBefore(' ')) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Owed Record") },
+        title = { Text(str.editOwedRecordTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Person / Organization") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(str.personOrgLabel) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DebtDirection.entries.forEach { d ->
                         FilterChip(selected = direction == d, onClick = { direction = d }, label = { Text(d.label) })
@@ -340,19 +350,19 @@ internal fun EditDebtDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Principal (${debt.principal.currency.code})") },
+                    label = { Text("${str.principalLabel} (${debt.principal.currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Save",
+                confirmLabel = str.saveLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val principal = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
                     if (name.isBlank() || principal == null || !principal.isPositive) {
-                        error = "Enter name and positive principal"
+                        error = str.owedValidationError
                     } else {
                         onSave(name, direction, principal)
                     }
@@ -374,27 +384,28 @@ private fun InterestScheduleFields(
     onRateChange: (String) -> Unit,
     onDisclosureChange: (Boolean) -> Unit,
 ) {
+    val str = LocalStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(
                 selected = adjMode == AdjustmentMode.PERCENTAGE,
                 onClick = { onModeChange(AdjustmentMode.PERCENTAGE) },
-                label = { Text("% Rate") },
+                label = { Text(str.ratePctChip) },
             )
             FilterChip(
                 selected = adjMode == AdjustmentMode.FIXED_AMOUNT,
                 onClick = { onModeChange(AdjustmentMode.FIXED_AMOUNT) },
-                label = { Text("Fixed") },
+                label = { Text(str.fixedChip) },
             )
             FilterChip(
                 selected = compounding == CompoundingMode.SIMPLE,
                 onClick = { onCompoundingChange(CompoundingMode.SIMPLE) },
-                label = { Text("Simple") },
+                label = { Text(str.simpleChip) },
             )
             FilterChip(
                 selected = compounding == CompoundingMode.COMPOUND,
                 onClick = { onCompoundingChange(CompoundingMode.COMPOUND) },
-                label = { Text("Compound") },
+                label = { Text(str.compoundChip) },
             )
         }
         OutlinedTextField(
@@ -407,7 +418,7 @@ private fun InterestScheduleFields(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = disclosureChecked, onCheckedChange = onDisclosureChange)
             Text(
-                "I understand Mintara does not give legal advice or verify local rate legality.",
+                str.owedDisclosureText,
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -422,28 +433,29 @@ internal fun RecordRepaymentDialog(
 ) {
     var amountStr by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val str = LocalStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record Repayment (${debt.counterpartyName})") },
+        title = { Text("${str.recordRepayment} (${debt.counterpartyName})") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Principal repaid (${debt.principal.currency.code})") },
+                    label = { Text("${str.principalRepaidLabel} (${debt.principal.currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Confirm",
+                confirmLabel = str.confirmLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, debt.principal.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
-                        error = "Enter a valid positive amount"
+                        error = str.validPositiveAmountError
                     } else {
                         onSave(parsed)
                     }

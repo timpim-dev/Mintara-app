@@ -248,10 +248,11 @@ private fun ProUpgradeTabBody(
     ) {
         item { ProUpgradeHeroCard(isPro = isPro) }
         item {
+            val str = LocalStrings.current
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MintaraBentoTile(
                     valueText = "50",
-                    label = "Request Links",
+                    label = str.tabRequestLinks,
                     subtitle = "Free: 5",
                     containerColor = Color(0xFF235205),
                     contentColor = Color(0xFFD9F7A3),
@@ -260,7 +261,7 @@ private fun ProUpgradeTabBody(
                 )
                 MintaraBentoTile(
                     valueText = "200",
-                    label = "Orders / Link",
+                    label = str.ordersPerLinkLabel,
                     subtitle = "Free: 10",
                     containerColor = Color(0xFF064C8C),
                     contentColor = Color(0xFFEAF4FF),
@@ -270,11 +271,12 @@ private fun ProUpgradeTabBody(
             }
         }
         item {
+            val str = LocalStrings.current
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MintaraBentoTile(
                     valueText = "AI",
-                    label = "Trade Pricing",
-                    subtitle = "Pro Exclusive",
+                    label = str.tradePricing,
+                    subtitle = str.proExclusive,
                     containerColor = CrownGoldBg,
                     contentColor = CrownGoldFg,
                     minHeight = 136.dp,
@@ -282,7 +284,7 @@ private fun ProUpgradeTabBody(
                 )
                 MintaraBentoTile(
                     valueText = "500 MB",
-                    label = "Images & Sync",
+                    label = str.imagesAndSync,
                     subtitle = "Free: 25 MB • 500ch",
                     containerColor = Color(0xFF8B3100),
                     contentColor = Color(0xFFFFEDE4),
@@ -292,21 +294,22 @@ private fun ProUpgradeTabBody(
             }
         }
         item {
+            val str = LocalStrings.current
             if (!isSignedIn) {
                 MintaraExpressiveCtaButton(
-                    label = "Sign In to Mintara Account",
+                    label = str.signInToMintaraAccount,
                     icon = Icons.AutoMirrored.Outlined.Login,
                     onClick = onOpenAuth,
                 )
             } else if (!isPro) {
                 MintaraExpressiveCtaButton(
-                    label = "Payments Coming Soon",
+                    label = str.paymentsComingSoon,
                     enabled = false,
                     onClick = {},
                 )
             } else {
                 MintaraExpressiveCtaButton(
-                    label = "Open Visual Usage",
+                    label = str.openVisualUsage,
                     onClick = onSwitchToUsage,
                 )
             }

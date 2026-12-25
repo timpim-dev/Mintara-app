@@ -25,10 +25,44 @@ data class CurrencyCode(
         val USD = CurrencyCode("USD", 2)
         val EUR = CurrencyCode("EUR", 2)
         val GBP = CurrencyCode("GBP", 2)
-        val JPY = CurrencyCode("JPY", 0)
         val CHF = CurrencyCode("CHF", 2)
+        val JPY = CurrencyCode("JPY", 0)
+        val CNY = CurrencyCode("CNY", 2)
         val CAD = CurrencyCode("CAD", 2)
         val AUD = CurrencyCode("AUD", 2)
+        val MXN = CurrencyCode("MXN", 2)
+        val BRL = CurrencyCode("BRL", 2)
+        val KRW = CurrencyCode("KRW", 0)
+
+        val SUPPORTED: List<CurrencyCode> = listOf(
+            USD,
+            EUR,
+            GBP,
+            CHF,
+            JPY,
+            CNY,
+            CAD,
+            AUD,
+            MXN,
+            BRL,
+            KRW,
+        )
+
+        fun symbolFor(code: String): String =
+            when (code.uppercase()) {
+                "USD" -> "$"
+                "EUR" -> "€"
+                "GBP" -> "£"
+                "CHF" -> "CHF"
+                "JPY" -> "¥"
+                "CNY" -> "CN¥"
+                "CAD" -> "CA$"
+                "AUD" -> "A$"
+                "MXN" -> "MX$"
+                "BRL" -> "R$"
+                "KRW" -> "₩"
+                else -> code.uppercase()
+            }
 
         fun defaultMinorUnits(code: String): Int =
             when (code.uppercase()) {
@@ -37,6 +71,11 @@ data class CurrencyCode(
                 else -> 2
             }
     }
+
+    val symbol: String get() = symbolFor(code)
+
+    val dropdownLabel: String
+        get() = if (symbol == code) code else "$code ($symbol)"
 }
 
 enum class RoundingMode {

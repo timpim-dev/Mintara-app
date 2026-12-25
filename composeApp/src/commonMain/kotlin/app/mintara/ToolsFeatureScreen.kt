@@ -349,7 +349,7 @@ private fun PrintEstimatorCalculatorCard(
     onCancelEdit: () -> Unit,
     onSaveEstimate: (PrintEstimateInput, PrintEstimateResult) -> Unit,
 ) {
-    val currencies = listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP)
+    val currencies = CurrencyCode.SUPPORTED
     var title by remember(editingPrint?.id) { mutableStateOf(editingPrint?.title ?: "Custom Print") }
     var currency by remember(editingPrint?.id) { mutableStateOf(editingPrint?.currency ?: CurrencyCode.USD) }
     var spoolPriceStr by remember(editingPrint?.id) { mutableStateOf("24.00") }
@@ -369,7 +369,7 @@ private fun PrintEstimatorCalculatorCard(
                 printDurationMinutes = minutesStr.toIntOrNull() ?: 0,
                 powerWatts = DecimalAmount.parse("200"),
                 electricityPricePerKwh = DecimalAmount.parse("0.20"),
-                wearCostPerHour = Money.parse("0.50", currency),
+                wearCostPerHour = Money(50L, currency),
                 failureModel = failureModel,
                 failureRateBps = 1000L,
                 pricingMode = pricingMode,
@@ -383,35 +383,39 @@ private fun PrintEstimatorCalculatorCard(
         computed?.let { (_, res) -> PrintEstimateHeroRow(res) }
         MintaraCard {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                MintaraExpressiveSegmentedBar(
-                    options = currencies.map { it.code },
-                    selectedIndex = currencies.indexOf(currency),
-                    onSelect = { idx -> currency = currencies[idx] },
+                CurrencyDropdownSelector(
+                    selected = currency,
+                    onSelect = { newCurr ->
+                        currency = newCurr
+                        spoolPriceStr = adjustAmountForCurrency(spoolPriceStr, newCurr)
+                    },
+                    currencies = currencies,
                 )
+                val str = LocalStrings.current
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Project title") },
+                    label = { Text(str.projectTitleLabel) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = spoolPriceStr,
                         onValueChange = { spoolPriceStr = it },
-                        label = { Text("1kg Spool (${currency.code})") },
+                        label = { Text("${str.spool1KgLabel} (${currency.code})") },
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
                         value = gramsStr,
                         onValueChange = { gramsStr = it },
-                        label = { Text("Grams") },
+                        label = { Text(str.gramsLabel) },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 OutlinedTextField(
                     value = minutesStr,
                     onValueChange = { minutesStr = it },
-                    label = { Text("Duration (minutes)") },
+                    label = { Text(str.durationMinutesLabel) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 MintaraExpressiveSegmentedBar(
@@ -429,7 +433,7 @@ private fun PrintEstimatorCalculatorCard(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MintaraBentoTile(
                             valueText = res.filamentCost.formatPlain(),
-                            label = "Filament",
+                            label = str.filamentLabel,
                             subtitle = "Power ${res.electricityCost.formatPlain()}",
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -438,7 +442,7 @@ private fun PrintEstimatorCalculatorCard(
                         )
                         MintaraBentoTile(
                             valueText = res.printerWearCost.formatPlain(),
-                            label = "Wear & Risk",
+                            label = str.wearAndRiskLabel,
                             subtitle = "Risk ${res.failureAllowance.formatPlain()}",
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -450,14 +454,15 @@ private fun PrintEstimatorCalculatorCard(
             }
         }
         computed?.let { (input, res) ->
+            val str = LocalStrings.current
             MintaraExpressiveCtaButton(
-                label = if (editingPrint != null) "Update Saved Print" else "Save Print Estimate",
+                label = if (editingPrint != null) str.saveLabel else str.createLabel,
                 icon = Icons.Outlined.Save,
                 onClick = { onSaveEstimate(input, res) },
             )
             if (editingPrint != null) {
                 MintaraUniformPillButton(
-                    label = "Cancel Editing",
+                    label = str.cancelEditing,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onCancelEdit,
                 )
@@ -468,6 +473,7 @@ private fun PrintEstimatorCalculatorCard(
 
 @Composable
 private fun PrintEstimateHeroRow(res: PrintEstimateResult) {
+    val str = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -475,7 +481,7 @@ private fun PrintEstimateHeroRow(res: PrintEstimateResult) {
     ) {
         MintaraBentoTile(
             valueText = res.suggestedSellingPrice.formatPlain(),
-            label = "Suggested Price",
+            label = str.suggestedPrice,
             subtitle = "Cost: ${res.totalEstimatedCost.formatPlain()}",
             containerColor = Color(0xFF235205),
             contentColor = Color(0xFFD9F7A3),

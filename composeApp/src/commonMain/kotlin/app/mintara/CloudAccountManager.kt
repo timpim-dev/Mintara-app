@@ -388,8 +388,9 @@ internal fun AccountSummarySettingsCard(
     onAccountChange: (ConnectedCloudAccount?) -> Unit,
 ) {
     if (connectedAccount == null) {
+        val str = LocalStrings.current
         MintaraCard {
-            MintaraStatusBadge(label = "Offline • Local-Only", tone = StatusTone.NEUTRAL)
+            MintaraStatusBadge(label = str.offlineLocalOnly, tone = StatusTone.NEUTRAL)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Mintara Cloud Account",
@@ -397,7 +398,7 @@ internal fun AccountSummarySettingsCard(
             )
             Spacer(modifier = Modifier.height(12.dp))
             MintaraExpressiveCtaButton(
-                label = "Sign In or Create Account",
+                label = str.signInOrCreateAccount,
                 icon = Icons.AutoMirrored.Outlined.Login,
                 onClick = onOpenAuthDialog,
             )
@@ -428,6 +429,7 @@ private fun ConnectedAccountSettingsContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MintaraCard {
+            val str = LocalStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -437,7 +439,7 @@ private fun ConnectedAccountSettingsContent(
                     tone = if (connectedAccount.isProOrSelfHosted) StatusTone.POSITIVE else StatusTone.WARNING,
                 )
                 if (!connectedAccount.isProOrSelfHosted) {
-                    MintaraProCrownPill(onClick = { AuthSessionUiMemory.openProUpgrade() }, label = "UPGRADE")
+                    MintaraProCrownPill(onClick = { AuthSessionUiMemory.openProUpgrade() }, label = str.upgradeLabel)
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -454,13 +456,13 @@ private fun ConnectedAccountSettingsContent(
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MintaraUniformPillButton(
-                    label = "Visual Usage",
+                    label = str.visualUsageLabel,
                     filled = true,
                     modifier = Modifier.weight(1f),
                     onClick = { AuthSessionUiMemory.openUsageScreen() },
                 )
                 MintaraUniformPillButton(
-                    label = "Sign Out",
+                    label = str.signOutBtn,
                     icon = Icons.AutoMirrored.Outlined.Logout,
                     modifier = Modifier.weight(1f),
                     onClick = { onAccountChange(null) },
@@ -469,13 +471,13 @@ private fun ConnectedAccountSettingsContent(
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MintaraUniformPillButton(
-                    label = "Edit Account",
+                    label = str.editAccount,
                     icon = Icons.Outlined.Edit,
                     modifier = Modifier.weight(1f),
                     onClick = { showEditDialog = true },
                 )
                 MintaraUniformPillButton(
-                    label = "Delete Account",
+                    label = str.deleteAccount,
                     icon = Icons.Outlined.DeleteOutline,
                     modifier = Modifier.weight(1f),
                     onClick = { showDeleteDialog = true },
@@ -722,14 +724,15 @@ private fun Email2faStepBody(
             "You can safely switch apps or use split-screen to copy it—this popup will stay open.",
         style = MaterialTheme.typography.bodyMedium,
     )
+    val str = LocalStrings.current
     OutlinedTextField(
         value = otpCode,
         onValueChange = onOtpChange,
-        label = { Text("6-Digit Code") },
+        label = { Text(str.sixDigitCode) },
         modifier = Modifier.fillMaxWidth(),
     )
     errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-    MintaraUniformPillButton(label = "Use Different Email", onClick = onBack)
+    MintaraUniformPillButton(label = str.useDifferentEmail, onClick = onBack)
 }
 
 private data class AuthFormState(
@@ -760,6 +763,7 @@ private fun AccountCredentialsForm(
         selectedIndex = formState.authAction,
         onSelect = onActionChange,
     )
+    val str = LocalStrings.current
     if (formState.serverOption == 0) {
         Text(
             text = "Connects securely to Mintara Cloud over HTTPS.",
@@ -770,7 +774,7 @@ private fun AccountCredentialsForm(
         OutlinedTextField(
             value = formState.customUrl,
             onValueChange = onCustomUrlChange,
-            label = { Text("Self-Hosted HTTPS Domain or /api URL") },
+            label = { Text(str.selfHostedServerLabel) },
             placeholder = { Text("https://cloud.example.com") },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -778,13 +782,13 @@ private fun AccountCredentialsForm(
     OutlinedTextField(
         value = formState.email,
         onValueChange = onEmailChange,
-        label = { Text("Email") },
+        label = { Text(str.emailLabel) },
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
         value = formState.password,
         onValueChange = onPasswordChange,
-        label = { Text("Password (8+ chars)") },
+        label = { Text(str.passwordLabel) },
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -792,7 +796,7 @@ private fun AccountCredentialsForm(
     TextButton(
         onClick = { uriHandler.openUri("https://cloud-minitra.felixx.dev/account/recover") },
     ) {
-        Text("Forgot password? Recover account")
+        Text(str.forgotPasswordRecover)
     }
     formState.errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 }
@@ -866,7 +870,7 @@ internal fun CloudSignInRequiredRow(
         subtitle = featureSubtitle,
         position = GroupPosition.SINGLE,
         trailing = {
-            MintaraUniformPillButton(label = "Sign In", filled = true, onClick = onOpenAuthDialog)
+            MintaraUniformPillButton(label = LocalStrings.current.signInBtn, filled = true, onClick = onOpenAuthDialog)
         },
         onClick = onOpenAuthDialog,
     )

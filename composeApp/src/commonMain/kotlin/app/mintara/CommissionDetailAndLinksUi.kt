@@ -419,6 +419,7 @@ internal fun LazyListScope.commissionLinksTabItems(
     val quotaProgress = (activeCount.toFloat() / limits.maxRequestLinks.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
     item {
+        val str = LocalStrings.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -426,8 +427,8 @@ internal fun LazyListScope.commissionLinksTabItems(
         ) {
             MintaraBentoTile(
                 valueText = limits.tierName,
-                label = "Request Links",
-                subtitle = "Tap for Usage",
+                label = str.tabRequestLinks,
+                subtitle = str.tapLabel,
                 containerColor = Color(0xFF5D1384),
                 contentColor = Color(0xFFF7D8FF),
                 minHeight = 140.dp,
@@ -436,13 +437,14 @@ internal fun LazyListScope.commissionLinksTabItems(
             )
             MintaraScallopBadge(
                 primaryText = "$activeCount/${limits.maxRequestLinks}",
-                secondaryText = "Active",
+                secondaryText = str.activeLabel,
                 size = 136.dp,
                 lobes = 12,
             )
         }
     }
     item {
+        val str = LocalStrings.current
         MintaraCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -453,7 +455,7 @@ internal fun LazyListScope.commissionLinksTabItems(
                     MintaraWavyLinearIndicator(progress = quotaProgress)
                 }
                 MintaraUniformPillButton(
-                    label = "Sync",
+                    label = str.syncInbox,
                     icon = Icons.Outlined.Sync,
                     onClick = onSyncSubmissions,
                 )
@@ -470,9 +472,10 @@ internal fun LazyListScope.commissionLinksTabItems(
     }
     if (links.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No request links yet",
-                description = "Publish a live link for clients to request & chat.",
+                title = str.noRequestLinksYet,
+                description = str.noRequestLinksDesc,
             )
         }
     } else {
@@ -536,26 +539,27 @@ private fun CommissionLinkCard(
             }
         }
         if (link.isActive) {
+            val str = LocalStrings.current
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MintaraUniformPillButton(
-                    label = "Copy",
+                    label = str.copyLabel,
                     icon = Icons.Outlined.ContentCopy,
                     filled = true,
                     modifier = Modifier.weight(1f),
                     onClick = { onCopyLink(fullUrl) },
                 )
                 MintaraUniformPillButton(
-                    label = "Open",
+                    label = str.openLabel,
                     icon = Icons.Outlined.OpenInBrowser,
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenLink(fullUrl) },
                 )
                 MintaraUniformPillButton(
-                    label = "Revoke",
+                    label = str.revokeLabel,
                     icon = Icons.Outlined.LinkOff,
                     modifier = Modifier.weight(1f),
                     onClick = { onRevokeLink(link.id) },
@@ -576,20 +580,21 @@ internal fun CreateCommissionLinkDialog(
     var title by remember { mutableStateOf("Open Commissions") }
     var types by remember { mutableStateOf("Art, 3D Print, Custom") }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Commission Link") },
+        title = { Text(str.newCommissionLinkTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Page title") },
+                    label = { Text(str.pageTitleLabel) },
                 )
                 OutlinedTextField(
                     value = types,
                     onValueChange = { types = it },
-                    label = { Text("Categories (comma-separated)") },
+                    label = { Text(str.categoriesCommaLabel) },
                 )
                 Row(
                     modifier = Modifier
@@ -611,7 +616,7 @@ internal fun CreateCommissionLinkDialog(
                         )
                     }
                     if (imagesUnlocked) {
-                        MintaraStatusBadge(label = "Enabled", tone = StatusTone.POSITIVE)
+                        MintaraStatusBadge(label = str.enabledLabel, tone = StatusTone.POSITIVE)
                     } else {
                         MintaraProCrownPill(onClick = { AuthSessionUiMemory.openProUpgrade() }, label = "PRO")
                     }

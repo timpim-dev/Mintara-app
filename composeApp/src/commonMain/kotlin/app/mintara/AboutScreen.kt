@@ -189,10 +189,11 @@ internal fun AboutMintaraScreen(onBack: () -> Unit) {
         item { DeveloperProfileCard(onOpenUrl = { url -> uriHandler.openUri(url) }) }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val str = LocalStrings.current
                 MintaraBentoTile(
                     valueText = "SQLite v8",
-                    label = "Local-First",
-                    subtitle = "100% offline capable",
+                    label = str.localFirstTitle,
+                    subtitle = str.localFirstSubtitle,
                     containerColor = Color(0xFF235205),
                     contentColor = Color(0xFFD9F7A3),
                     minHeight = 118.dp,
@@ -200,8 +201,8 @@ internal fun AboutMintaraScreen(onBack: () -> Unit) {
                 )
                 MintaraBentoTile(
                     valueText = "KMP",
-                    label = "Android + iOS",
-                    subtitle = "Zero ad trackers",
+                    label = str.androidIosTitle,
+                    subtitle = str.zeroAdTrackers,
                     containerColor = Color(0xFF064C8C),
                     contentColor = Color(0xFFEAF4FF),
                     minHeight = 118.dp,
@@ -267,29 +268,30 @@ private fun UpdateCheckerCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(10.dp))
+        val str = LocalStrings.current
         when (state) {
             UpdateCheckState.Idle -> {
                 MintaraExpressiveCtaButton(
-                    label = "Check for Updates",
+                    label = str.checkForUpdates,
                     icon = Icons.Outlined.Refresh,
                     onClick = onCheck,
                 )
             }
             UpdateCheckState.Checking -> {
-                MintaraStatusBadge(label = "Checking GitHub Releases…", tone = StatusTone.NEUTRAL)
+                MintaraStatusBadge(label = str.checkingGithubReleases, tone = StatusTone.NEUTRAL)
             }
             is UpdateCheckState.UpToDate -> {
-                MintaraStatusBadge(label = "Up to date (${state.latestTag})", tone = StatusTone.POSITIVE)
+                MintaraStatusBadge(label = "${str.upToDatePrefix} (${state.latestTag})", tone = StatusTone.POSITIVE)
                 Spacer(modifier = Modifier.height(10.dp))
                 MintaraUniformPillButton(
-                    label = "Check Again",
+                    label = str.checkAgain,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onCheck,
                 )
             }
             is UpdateCheckState.UpdateAvailable -> {
                 MintaraStatusBadge(
-                    label = "Update: ${state.latestTag}",
+                    label = "${str.updatePrefix}: ${state.latestTag}",
                     tone = StatusTone.WARNING,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -307,7 +309,7 @@ private fun UpdateCheckerCard(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 MintaraUniformPillButton(
-                    label = "Retry",
+                    label = str.retryLabel,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onCheck,
                 )
@@ -354,17 +356,18 @@ private fun DeveloperProfileCard(onOpenUrl: (String) -> Unit) {
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+        val str = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.Code,
-                title = "Mintara App Repository",
+                title = str.mintaraAppRepo,
                 subtitle = "github.com/timpim-dev/Mintara-app",
                 position = GroupPosition.TOP,
                 onClick = { onOpenUrl(GITHUB_APP_REPO_URL) },
             )
             MintaraGroupedCardRow(
                 icon = Icons.Outlined.Storage,
-                title = "Mintara Backend & Self-Hosting",
+                title = str.mintaraBackendRepo,
                 subtitle = "github.com/timpim-dev/Mintara-backend",
                 position = GroupPosition.BOTTOM,
                 onClick = { onOpenUrl(GITHUB_BACKEND_REPO_URL) },
@@ -373,12 +376,12 @@ private fun DeveloperProfileCard(onOpenUrl: (String) -> Unit) {
         Spacer(modifier = Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MintaraUniformPillButton(
-                label = "Report a Bug",
+                label = str.reportABug,
                 modifier = Modifier.weight(1f),
                 onClick = { onOpenUrl(GITHUB_BUG_REPORT_URL) },
             )
             MintaraUniformPillButton(
-                label = "Request Feature",
+                label = str.requestFeature,
                 filled = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onOpenUrl(GITHUB_FEATURE_REQUEST_URL) },

@@ -145,7 +145,7 @@ private fun TradeEvaluatorCard(
     onCancelEdit: () -> Unit,
     onSaveOrUpdateTrade: (SavedTradeEvaluation, List<TradeItemInput>, Boolean) -> Unit,
 ) {
-    val currencies = listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP)
+    val currencies = CurrencyCode.SUPPORTED
     var title by remember(editingTrade?.id) { mutableStateOf(editingTrade?.title ?: "Gear Trade") }
     var currency by remember(editingTrade?.id) { mutableStateOf(editingTrade?.currency ?: CurrencyCode.USD) }
     var offeredName by remember(editingTrade?.id) { mutableStateOf("Nintendo Switch OLED") }
@@ -206,13 +206,18 @@ private fun TradeEvaluatorCard(
             offeredValueStr = offeredValueStr,
             receivedName = receivedName,
             receivedValueStr = receivedValueStr,
-            onCurrencyChange = { currency = it },
+            onCurrencyChange = { newCurr ->
+                currency = newCurr
+                offeredValueStr = adjustAmountForCurrency(offeredValueStr, newCurr)
+                receivedValueStr = adjustAmountForCurrency(receivedValueStr, newCurr)
+            },
             onTitleChange = { title = it },
             onOfferedChange = { n, v -> offeredName = n; offeredValueStr = v },
             onReceivedChange = { n, v -> receivedName = n; receivedValueStr = v },
         )
         evaluated?.let { (eval, items) ->
-            val cta = if (editingTrade != null) "Update Saved Trade" else "Save Trade Evaluation"
+            val str = LocalStrings.current
+            val cta = if (editingTrade != null) str.updateSavedTrade else str.saveTradeEvaluation
             MintaraExpressiveCtaButton(
                 label = cta,
                 icon = Icons.Outlined.Save,
@@ -220,7 +225,7 @@ private fun TradeEvaluatorCard(
             )
             if (editingTrade != null) {
                 MintaraUniformPillButton(
-                    label = "Cancel Editing",
+                    label = str.cancelEditing,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onCancelEdit,
                 )
@@ -244,24 +249,25 @@ private fun TradeInputsFormCard(
     onOfferedChange: (String, String) -> Unit,
     onReceivedChange: (String, String) -> Unit,
 ) {
+    val str = LocalStrings.current
     MintaraCard {
         Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-            MintaraExpressiveSegmentedBar(
-                options = currencies.map { it.code },
-                selectedIndex = currencies.indexOf(currency).coerceAtLeast(0),
-                onSelect = { idx -> onCurrencyChange(currencies[idx]) },
+            CurrencyDropdownSelector(
+                selected = currency,
+                onSelect = onCurrencyChange,
+                currencies = currencies,
             )
             OutlinedTextField(
                 value = title,
                 onValueChange = onTitleChange,
-                label = { Text("Trade title") },
+                label = { Text(str.tradeTitleLabel) },
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = offeredName,
                     onValueChange = { onOfferedChange(it, offeredValueStr) },
-                    label = { Text("You offer") },
+                    label = { Text(str.youOffer) },
                     modifier = Modifier.weight(1.2f),
                 )
                 OutlinedTextField(
@@ -275,7 +281,7 @@ private fun TradeInputsFormCard(
                 OutlinedTextField(
                     value = receivedName,
                     onValueChange = { onReceivedChange(it, receivedValueStr) },
-                    label = { Text("You receive") },
+                    label = { Text(str.youReceive) },
                     modifier = Modifier.weight(1.2f),
                 )
                 OutlinedTextField(

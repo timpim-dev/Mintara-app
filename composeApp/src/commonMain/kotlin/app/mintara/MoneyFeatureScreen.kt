@@ -300,6 +300,7 @@ private fun LazyListScope.accountsTabItems(
     val reconciled = accounts.map { LedgerAccountingEngine.reconcileAccount(it, transactions) }
     val totals = LedgerAccountingEngine.totalBalancesByCurrency(reconciled)
     item {
+        val str = LocalStrings.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -307,8 +308,8 @@ private fun LazyListScope.accountsTabItems(
         ) {
             MintaraBentoTile(
                 valueText = totals.values.firstOrNull()?.formatPlain() ?: "0.00",
-                label = "Active Balance",
-                subtitle = "${accounts.size} account(s)",
+                label = str.activeBalance,
+                subtitle = "${accounts.size} ${str.activeAccounts}",
                 containerColor = Color(0xFF235205),
                 contentColor = Color(0xFFD9F7A3),
                 minHeight = 140.dp,
@@ -316,7 +317,7 @@ private fun LazyListScope.accountsTabItems(
             )
             MintaraScallopBadge(
                 primaryText = accounts.size.toString(),
-                secondaryText = "Accounts",
+                secondaryText = str.tabAccounts,
                 size = 136.dp,
                 lobes = 12,
             )
@@ -324,9 +325,10 @@ private fun LazyListScope.accountsTabItems(
     }
     if (accounts.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No accounts yet",
-                description = "Create Cash, Bank, Savings, or Custom accounts. Balances reconcile directly from ledger entries.",
+                title = str.noAccountsYet,
+                description = str.noAccountsDesc,
             )
         }
     } else {
@@ -368,11 +370,12 @@ private fun LazyListScope.transactionsTabItems(
 ) {
     val summary = LedgerAccountingEngine.summarizePeriodByCurrency(transactions, 0L, Long.MAX_VALUE).values.firstOrNull()
     item {
+        val str = LocalStrings.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MintaraBentoTile(
                 valueText = summary?.totalIncome?.formatPlain() ?: "0.00",
-                label = "Total In",
-                subtitle = "Income & refunds",
+                label = str.totalIn,
+                subtitle = str.incomeAndRefunds,
                 containerColor = Color(0xFF064C8C),
                 contentColor = Color(0xFFEAF4FF),
                 minHeight = 128.dp,
@@ -380,8 +383,8 @@ private fun LazyListScope.transactionsTabItems(
             )
             MintaraBentoTile(
                 valueText = summary?.totalExpenses?.formatPlain() ?: "0.00",
-                label = "Total Out",
-                subtitle = "Transfers excluded",
+                label = str.totalOut,
+                subtitle = str.transfersExcluded,
                 containerColor = Color(0xFF8B3100),
                 contentColor = Color(0xFFFFEDE4),
                 minHeight = 128.dp,
@@ -391,13 +394,10 @@ private fun LazyListScope.transactionsTabItems(
     }
     if (transactions.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No ledger entries yet",
-                description = if (accounts.isEmpty()) {
-                    "Add an account first, then record income, expenses, or atomic transfers."
-                } else {
-                    "Record your first transaction below. Everything stays local and offline."
-                },
+                title = str.noLedgerEntriesYet,
+                description = if (accounts.isEmpty()) str.addAccountFirstLedger else str.recordFirstTxHint,
             )
         }
     } else {
@@ -446,9 +446,10 @@ private fun LazyListScope.budgetsTabItems(
     val nowUtc = MintaraClock.nowEpochMillis()
     if (budgets.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No recurring budgets yet",
-                description = "Create Weekly, Monthly, or Every-X-Days budgets (like groceries or dining) with wavy live limits.",
+                title = str.noBudgetsYet,
+                description = str.noBudgetsDesc,
             )
         }
     } else {
@@ -553,15 +554,16 @@ private fun AccountEditDeleteDialogsHost(
         )
     }
     deletingAccount?.let { acc ->
+        val str = LocalStrings.current
         AlertDialog(
             onDismissRequest = onDismissDelete,
-            title = { Text("Delete Account?") },
+            title = { Text(str.deleteAccountTitle) },
             text = {
                 Text("Remove '${acc.name}' from active accounts?")
             },
             confirmButton = {
                 MintaraDialogActionRow(
-                    confirmLabel = "Delete",
+                    confirmLabel = str.deleteLabel,
                     onDismiss = onDismissDelete,
                     onConfirm = {
                         scope.launch {
@@ -588,13 +590,14 @@ private fun EditAccountDialog(
         mutableStateOf(account.openingBalance.formatPlain().substringBefore(' '))
     }
     var error by remember { mutableStateOf<String?>(null) }
+    val str = LocalStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Account") },
+        title = { Text(str.editAccountTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Account name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(str.accountNameLabel) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AccountType.entries.forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
@@ -603,21 +606,21 @@ private fun EditAccountDialog(
                 OutlinedTextField(
                     value = openingStr,
                     onValueChange = { openingStr = it },
-                    label = { Text("Opening balance (${account.currency.code})") },
+                    label = { Text("${str.openingBalanceLabel} (${account.currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Save",
+                confirmLabel = str.saveLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(openingStr, account.currency) }
                     if (name.isBlank()) {
-                        error = "Name is required"
+                        error = str.nameRequiredError
                     } else if (parsed.isFailure) {
-                        error = parsed.exceptionOrNull()?.message ?: "Invalid amount"
+                        error = parsed.exceptionOrNull()?.message ?: str.validPositiveAmountError
                     } else {
                         onSave(name, type, parsed.getOrThrow())
                     }
@@ -764,40 +767,43 @@ private fun AddAccountDialog(
     var openingStr by remember { mutableStateOf("0.00") }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Local Account") },
+        title = { Text(str.newLocalAccountTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Account name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(str.accountNameLabel) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AccountType.entries.forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(CurrencyCode.USD, CurrencyCode.EUR, CurrencyCode.GBP).forEach { c ->
-                        FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
-                    }
-                }
+                CurrencyDropdownSelector(
+                    selected = currency,
+                    onSelect = { newCurr ->
+                        currency = newCurr
+                        openingStr = adjustAmountForCurrency(openingStr, newCurr)
+                    },
+                )
                 OutlinedTextField(
                     value = openingStr,
                     onValueChange = { openingStr = it },
-                    label = { Text("Opening balance (${currency.code})") },
+                    label = { Text("${str.openingBalanceLabel} (${currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Save",
+                confirmLabel = str.saveLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(openingStr, currency) }
                     if (name.isBlank()) {
-                        error = "Name is required"
+                        error = str.nameRequiredError
                     } else if (parsed.isFailure) {
-                        error = parsed.exceptionOrNull()?.message ?: "Invalid amount"
+                        error = parsed.exceptionOrNull()?.message ?: str.validPositiveAmountError
                     } else {
                         onSave(name, type, currency, parsed.getOrThrow())
                     }
@@ -821,9 +827,10 @@ private fun AddTransactionDialog(
     var payee by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(LocalStrings.current.recordTxCta) },
+        title = { Text(str.recordTxCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -843,20 +850,20 @@ private fun AddTransactionDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Amount (${selectedAccount.currency.code})") },
+                    label = { Text("${str.amountLabel} (${selectedAccount.currency.code})") },
                 )
-                OutlinedTextField(value = payee, onValueChange = { payee = it }, label = { Text("Payee / Merchant") })
+                OutlinedTextField(value = payee, onValueChange = { payee = it }, label = { Text(str.payeeMerchantLabel) })
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Save",
+                confirmLabel = str.saveLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, selectedAccount.currency) }.getOrNull()
                     if (parsed == null || !parsed.isPositive) {
-                        error = "Enter a valid positive amount"
+                        error = str.validPositiveAmountError
                     } else {
                         onSave(selectedAccount, categories.firstOrNull()?.id, kind, parsed, payee)
                     }
@@ -894,7 +901,7 @@ private fun AddBudgetDialog(
         title = { Text(str.createBudgetCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Budget name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(str.budgetNameLabel) })
                 MintaraExpressiveSegmentedBar(
                     options = listOf("Weekly", "Monthly", "Every X Days"),
                     selectedIndex = periodIdx,
@@ -904,7 +911,7 @@ private fun AddBudgetDialog(
                     OutlinedTextField(
                         value = customDaysStr,
                         onValueChange = { customDaysStr = it.filter(Char::isDigit) },
-                        label = { Text("Repeat every X days") },
+                        label = { Text(str.repeatEveryXDays) },
                     )
                 }
                 OutlinedTextField(
@@ -916,28 +923,32 @@ private fun AddBudgetDialog(
                     FilterChip(
                         selected = startDateIso == todayIso,
                         onClick = { startDateIso = todayIso },
-                        label = { Text("Today") },
+                        label = { Text(str.todayLabel) },
                     )
                     FilterChip(
                         selected = startDateIso == monthStartIso,
                         onClick = { startDateIso = monthStartIso },
-                        label = { Text("1st of Month") },
+                        label = { Text(str.firstOfMonthLabel) },
                     )
-                    listOf(CurrencyCode.EUR, CurrencyCode.USD, CurrencyCode.GBP).forEach { c ->
-                        FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c.code) })
-                    }
                 }
+                CurrencyDropdownSelector(
+                    selected = currency,
+                    onSelect = { newCurr ->
+                        currency = newCurr
+                        limitStr = adjustAmountForCurrency(limitStr, newCurr)
+                    },
+                )
                 OutlinedTextField(
                     value = limitStr,
                     onValueChange = { limitStr = it },
-                    label = { Text("Period Limit (${currency.code})") },
+                    label = { Text("${str.periodLimitLabel} (${currency.code})") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = "Create",
+                confirmLabel = str.createLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(limitStr, currency) }.getOrNull()
@@ -946,7 +957,7 @@ private fun AddBudgetDialog(
                     val invalidLimit = parsed == null || !parsed.isPositive || !validDate
                     val badCustom = periodIdx == 2 && customDays <= 0
                     if (name.isBlank() || invalidLimit || badCustom) {
-                        error = "Enter a valid name, limit, and YYYY-MM-DD start date"
+                        error = str.budgetValidationError
                     } else {
                         val (pType, rDays) = when (periodIdx) {
                             0 -> "CUSTOM" to 7

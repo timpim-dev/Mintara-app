@@ -202,37 +202,11 @@ private fun OnboardingWelcomePage(
                 ),
                 color = MaterialTheme.colorScheme.primary,
             )
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable {
-                        val entries = AppLanguage.entries
-                        val nextIdx = (entries.indexOf(AuthSessionUiMemory.appLanguage) + 1) % entries.size
-                        AuthSessionUiMemory.appLanguage = entries[nextIdx]
-                    },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Language,
-                        contentDescription = "Language",
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = if (AuthSessionUiMemory.appLanguage == AppLanguage.AUTO) {
-                            "System default"
-                        } else {
-                            AuthSessionUiMemory.appLanguage.label
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
+            LanguageDropdownSelector(
+                selected = AuthSessionUiMemory.appLanguage,
+                onSelect = { AuthSessionUiMemory.appLanguage = it },
+                compact = true,
+            )
         }
 
         Column(
@@ -351,12 +325,13 @@ private fun OnboardingPrivacyStep(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val str = LocalStrings.current
                     Text(
-                        text = "Anonymous Crash Reports",
+                        text = str.onboardingCrashTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = "Off by default • Zero personal or ledger data",
+                        text = str.onboardingCrashSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -368,7 +343,7 @@ private fun OnboardingPrivacyStep(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Your Continent (coarse region only)",
+                text = LocalStrings.current.onboardingContinentLabel,
                 style = MaterialTheme.typography.labelLarge,
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -385,7 +360,7 @@ private fun OnboardingPrivacyStep(
                 }
             }
         }
-        TextButton(onClick = onSkip) { Text("Skip / Not now") }
+        TextButton(onClick = onSkip) { Text(LocalStrings.current.skipNotNow) }
     }
 }
 
@@ -398,13 +373,14 @@ private fun OnboardingNotificationsStep(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        val str = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Notifications",
+                text = str.notificationsTitle,
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
             )
             Text(
-                text = "Enable notifications for commission messages, budget alerts, and scheduled income deposits.",
+                text = str.onboardingNotificationsDesc,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -417,8 +393,8 @@ private fun OnboardingNotificationsStep(
             bottomRightIcon = Icons.Outlined.Sync,
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onSkip) { Text("Skip / Not now") }
-            OnboardingActionPill(label = "Enable Notifications", onClick = onEnable)
+            TextButton(onClick = onSkip) { Text(str.skipNotNow) }
+            OnboardingActionPill(label = str.enableNotifications, onClick = onEnable)
         }
     }
 }
@@ -432,13 +408,14 @@ private fun OnboardingCloudSyncStep(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        val str = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Offline or Cloud?",
+                text = str.onboardingCloudTitle,
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
             )
             Text(
-                text = "Use Mintara 100% locally with encrypted SQLite, or connect an account for public commission links & live chat.",
+                text = str.onboardingCloudDesc,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -451,8 +428,8 @@ private fun OnboardingCloudSyncStep(
             bottomRightIcon = Icons.Outlined.Security,
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onSkip) { Text("Skip / Not now") }
-            OnboardingActionPill(label = "Sign In or Create Account", onClick = onOpenAuth)
+            TextButton(onClick = onSkip) { Text(str.skipNotNow) }
+            OnboardingActionPill(label = str.signInOrCreateAccount, onClick = onOpenAuth)
         }
     }
 }
@@ -468,12 +445,13 @@ private fun OnboardingAppearanceStep(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        val str = LocalStrings.current
         Text(
-            text = "App Appearance",
+            text = str.onboardingAppearanceTitle,
             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
         )
         Text(
-            text = "Choose your theme mode and discreet ambient background shapes. You can customize palettes anytime in Settings.",
+            text = str.onboardingAppearanceDesc,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -481,7 +459,7 @@ private fun OnboardingAppearanceStep(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "Theme Mode",
+                    text = str.themeModeLabel,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
@@ -493,7 +471,7 @@ private fun OnboardingAppearanceStep(
             )
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Home Ambient Shapes",
+                text = str.homeAmbientShapes,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -514,13 +492,14 @@ private fun OnboardingReadyStep(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        val str = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "You're All Set",
+                text = str.onboardingReadyTitle,
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
             )
             Text(
-                text = "Your offline ledger, recurring budgets, 3D print costing, trade evaluator, and commission tools are ready.",
+                text = str.onboardingReadyDesc,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -532,7 +511,7 @@ private fun OnboardingReadyStep(
             bottomLeftIcon = Icons.Outlined.Storage,
             bottomRightIcon = Icons.Outlined.NotificationsActive,
         )
-        OnboardingActionPill(label = "Start Using Mintara", onClick = onFinish)
+        OnboardingActionPill(label = str.startUsingMintara, onClick = onFinish)
     }
 }
 

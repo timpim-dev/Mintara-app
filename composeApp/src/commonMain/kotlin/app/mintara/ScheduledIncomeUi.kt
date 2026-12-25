@@ -62,6 +62,7 @@ internal fun LazyListScope.scheduledIncomesTabItems(
     val now = MintaraClock.nowEpochMillis()
     val monthlyEq = computeMonthlyIncomeEquivalent(incomes)
     item {
+        val str = LocalStrings.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -69,8 +70,8 @@ internal fun LazyListScope.scheduledIncomesTabItems(
         ) {
             MintaraBentoTile(
                 valueText = monthlyEq?.formatPlain() ?: "0.00",
-                label = "Monthly Inflow",
-                subtitle = "Scheduled recurring",
+                label = str.monthlyInflow,
+                subtitle = str.scheduledRecurring,
                 containerColor = Color(0xFF235205),
                 contentColor = Color(0xFFD9F7A3),
                 minHeight = 140.dp,
@@ -78,7 +79,7 @@ internal fun LazyListScope.scheduledIncomesTabItems(
             )
             MintaraScallopBadge(
                 primaryText = incomes.size.toString(),
-                secondaryText = "Schedules",
+                secondaryText = str.tabRecurring,
                 size = 136.dp,
                 lobes = 12,
             )
@@ -86,12 +87,13 @@ internal fun LazyListScope.scheduledIncomesTabItems(
     }
     if (incomes.isEmpty()) {
         item {
+            val str = LocalStrings.current
             MintaraEmptyState(
-                title = "No scheduled incomes yet",
+                title = str.noScheduledIncomes,
                 description = if (accounts.isEmpty()) {
-                    "Add an account first, then schedule recurring paychecks, allowances, or retainers."
+                    str.addAccountFirstLedger
                 } else {
-                    "Schedule weekly, monthly, or custom-day incomes with auto-deposit and push alerts."
+                    str.noBudgetsDesc
                 },
             )
         }
@@ -110,7 +112,7 @@ internal fun LazyListScope.scheduledIncomesTabItems(
     }
     item {
         MintaraExpressiveCtaButton(
-            label = "Add Scheduled Income",
+            label = LocalStrings.current.addScheduledIncomeCta,
             icon = Icons.Outlined.Add,
             enabled = accounts.isNotEmpty(),
             onClick = onAddIncome,
@@ -230,12 +232,13 @@ internal fun ScheduledIncomeFormDialog(
     var autoDeposit by remember(existing?.id) { mutableStateOf(existing?.autoDeposit ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val str = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing != null) "Edit Scheduled Income" else "New Scheduled Income") },
+        title = { Text(if (existing != null) str.editAccountTitle else str.addScheduledIncomeCta) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MintaraSpacing.sm)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Income title") })
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(str.incomeTitleLabel) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     accounts.forEach { acc ->
                         FilterChip(
@@ -248,7 +251,7 @@ internal fun ScheduledIncomeFormDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Amount (${selectedAccount.currency.code})") },
+                    label = { Text("${str.amountLabel} (${selectedAccount.currency.code})") },
                 )
                 MintaraExpressiveSegmentedBar(
                     options = IncomeRecurrenceMode.entries.map { it.label },
@@ -259,14 +262,14 @@ internal fun ScheduledIncomeFormDialog(
                     OutlinedTextField(
                         value = customDaysStr,
                         onValueChange = { customDaysStr = it.filter(Char::isDigit) },
-                        label = { Text("Repeat every X days") },
+                        label = { Text(str.repeatEveryXDays) },
                     )
                 }
                 if (existing == null) {
                     OutlinedTextField(
                         value = nextInDaysStr,
                         onValueChange = { nextInDaysStr = it.filter(Char::isDigit) },
-                        label = { Text("Next payout in days (0 = today)") },
+                        label = { Text(str.nextPayoutDaysLabel) },
                     )
                 }
                 Row(
@@ -274,7 +277,7 @@ internal fun ScheduledIncomeFormDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Auto-deposit on due date", style = MaterialTheme.typography.titleSmall)
+                    Text(str.autoDepositOnDueDate, style = MaterialTheme.typography.titleSmall)
                     Switch(checked = autoDeposit, onCheckedChange = { autoDeposit = it })
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -282,7 +285,7 @@ internal fun ScheduledIncomeFormDialog(
         },
         confirmButton = {
             MintaraDialogActionRow(
-                confirmLabel = if (existing != null) "Save" else "Schedule",
+                confirmLabel = if (existing != null) str.saveLabel else str.createLabel,
                 onDismiss = onDismiss,
                 onConfirm = {
                     val parsed = runCatching { Money.parse(amountStr, selectedAccount.currency) }.getOrNull()
@@ -290,7 +293,7 @@ internal fun ScheduledIncomeFormDialog(
                     val startsIn = nextInDaysStr.toIntOrNull() ?: 0
                     val invalidAmount = parsed == null || !parsed.isPositive
                     if (title.isBlank() || invalidAmount || customDays <= 0) {
-                        error = "Enter a valid title, positive amount, and interval"
+                        error = str.incomeValidationError
                     } else {
                         onSave(
                             ScheduledIncomeDraftResult(
